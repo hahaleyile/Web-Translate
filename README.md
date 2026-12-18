@@ -18,6 +18,8 @@
 
 ```text
 Web-Translate/
+├── .agents/skills/bilingual-webpage/
+│   └── SKILL.md                        # Antigravity 工作区 Skill（自动发现与版本管理）
 ├── .github/workflows/deploy-pages.yml  # GitHub Pages CI/CD 工作流
 ├── pages/
 │   └── <slug>/

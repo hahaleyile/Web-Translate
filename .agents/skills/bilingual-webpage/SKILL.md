@@ -1,0 +1,179 @@
+---
+name: bilingual-webpage
+description: >-
+  Capture any webpage with single-file-cli (preserving layout, CSS, fonts,
+  MathJax/KaTeX, code blocks, and images in a self-contained HTML file), perform
+  full-context glossary-locked bilingual translation (Pass 1 global summary &
+  glossary -> Pass 2 context-aware translation -> Pass 3 deterministic
+  glossary/markup audit), inject Immersive-Translate-style red-underlined
+  translations, verify rendering, and auto-publish to the user's GitHub Pages
+  library (hahaleyile/Web-Translate -> https://hahaleyile.github.io/Web-Translate/)
+  plus a standalone HTML artifact. Use whenever the user asks to translate a
+  webpage bilingually or says "帮我做双语网页".
+---
+
+# Bilingual Webpage Workflow (`single-file-cli` + Full-Context Glossary + GitHub Pages)
+
+End-to-end procedure to turn any URL into a self-contained, offline-safe
+bilingual HTML page preserving original layout, styles, fonts, MathJax/KaTeX,
+code blocks, and images, with full-document terminology consistency,
+Immersive-Translate-style `#ee1f11` red-underlined translations under every
+main-content paragraph, frozen cookie-banner removal, a floating
+`双语 / 原文 / 译文` control bar, and automatic publishing to GitHub Pages.
+
+## Default Publish Target
+
+- **GitHub Repository**: `hahaleyile/Web-Translate`
+- **GitHub Pages Base URL**: `https://hahaleyile.github.io/Web-Translate/`
+- **Per-Article URL Pattern**: `https://hahaleyile.github.io/Web-Translate/pages/<slug>/index.html`
+
+## Repository Scripts
+
+Located in the repository root's `scripts/` directory (relative to this skill:
+`../../../scripts/`):
+
+- [single-file-wrapper.mjs](../../../scripts/single-file-wrapper.mjs) — Node 22+
+  compatible ESM wrapper for `single-file-cli@2.37+` (polyfills `CloseEvent` on
+  Node 22).
+- [bilingual_web.py](../../../scripts/bilingual_web.py) — Unified CLI with
+  subcommands `capture`, `extract`, `plan-context`, `translate-api`, `audit`,
+  `inject`, `verify`, and `publish`.
+- [build_site.py](../../../scripts/build_site.py) — Static library index builder
+  used locally and by GitHub Actions CI/CD.
+
+## Prerequisites (Fresh VM Setup)
+
+1. Check if `hahaleyile/Web-Translate` is already checked out (e.g.
+   `/home/antigravity/hahaleyile/Web-Translate` or `/home/antigravity/Web-Translate`).
+   Otherwise, if GitHub is connected (`gh auth status`), clone it:
+   ```bash
+   gh repo clone hahaleyile/Web-Translate /home/antigravity/Web-Translate -- --depth=1
+   ```
+2. Install dependencies inside the repo if `node_modules/single-file-cli` or
+   `bs4`/`lxml` are missing:
+   ```bash
+   npm --prefix "$REPO" install
+   pip install -q -r "$REPO/requirements.txt"
+   ```
+
+## Step-by-Step Procedure
+
+Use a scratch directory (e.g. `<Artifact Directory Path>/scratch/bi_work`) for
+intermediate files (`snapshot.html`, `blocks.json`, `marked.html`,
+`translated.json`, verification screenshots).
+
+### 1. Capture self-contained plain HTML
+
+```bash
+python3 "$REPO/scripts/bilingual_web.py" capture \
+  "<URL>" -o "$WORK/snapshot.html" --wait-delay 2000
+```
+
+- Uses standard plain HTML (`--compress-content=false`), **not** SingleFileZ ZIP.
+- Keeps responsive `@media` CSS, strips ad/tracker iframes, disables SingleFile
+  meta CSP, and relaxes Node TLS verification for older subresource hosts.
+- For MathJax/KaTeX or slow SPAs, increase `--wait-delay 2500`.
+
+### 2. Extract main-content translatable blocks
+
+```bash
+python3 "$REPO/scripts/bilingual_web.py" extract \
+  "$WORK/snapshot.html" \
+  -o "$WORK/blocks.json" \
+  --marked-html "$WORK/marked.html"
+```
+
+- Auto-supports standard blogs/articles AND multi-container Q&A sites (e.g.
+  Stack Exchange `#question-header h1`, `#question .s-prose`,
+  `#answers .answer .s-prose`).
+- Override with `--selector "<CSS selector>"` if needed; pass `--glossary <file>`
+  if the user supplied custom terminology.
+
+### 3. Pass 1 — Full-Article Context & Glossary Lock (Required Before Translating)
+
+Read the full article in `$WORK/blocks.json` and populate `translation_context`:
+- `domain`, `tone`, `summary` (200–350 chars in Chinese), `glossary` (canonical
+  term mappings), `keep_english` (acronyms, languages, tool/project names), `notes`.
+
+### 4. Pass 2 — Context-Aware Translation
+
+- **Agent translation (default, no API key required)**: Populate every block's
+  `translation_html` in `$WORK/blocks.json` strictly following
+  `translation_context.glossary` and `keep_english`, saving to
+  `$WORK/translated.json`.
+  - For long articles (`> 40` blocks), process sequentially while carrying
+    `translation_context` + last 2–3 translated blocks for continuity.
+  - Preserve every `<a data-l="N">...</a>`, `<em>`, `<strong>`, `<code>`, and
+    every `[[KEEP_N]]` placeholder verbatim.
+- **Optional unattended API mode**:
+  ```bash
+  OPENAI_API_KEY=... python3 "$REPO/scripts/bilingual_web.py" \
+    translate-api "$WORK/blocks.json" -o "$WORK/translated.json" --auto-fix-glossary
+  ```
+
+### 5. Pass 3 — Deterministic Glossary & Markup Audit
+
+```bash
+python3 "$REPO/scripts/bilingual_web.py" audit "$WORK/translated.json" --strict
+```
+
+Confirm `"passed": true` (zero untranslated blocks, zero dropped placeholders,
+zero dropped links, zero glossary or `keep_english` drift). Fix flagged blocks
+and re-run until `passed: true`.
+
+### 6. Inject bilingual blocks & verify visual rendering
+
+```bash
+python3 "$REPO/scripts/bilingual_web.py" inject \
+  "$WORK/marked.html" "$WORK/translated.json" -o "$WORK/bilingual.html"
+
+python3 "$REPO/scripts/bilingual_web.py" verify \
+  "$WORK/bilingual.html" \
+  --translations "$WORK/translated.json" \
+  --screenshots "$WORK/shots"
+```
+
+Inspect `$WORK/shots/desktop_top.png`, `desktop_mid.png`, and `mobile_top.png`
+with `view_file` and verify `external_* == 0`, `blank_placeholder_images == 0`,
+`audit.passed == true`, `browser_errors == []`, and `interactive_checks` all `true`.
+
+### 7. Publish to GitHub Pages (`hahaleyile/Web-Translate`) & Present to User
+
+1. Check GitHub connectivity with `gh auth status`.
+   - If the `github` plugin is not connected in the current conversation, deliver
+     the local standalone HTML artifact AND show `<plugin-card catalog-id="github"></plugin-card>`
+     so the user can connect GitHub if they want it pushed to Pages.
+2. When GitHub is connected:
+   - Pull latest `main` in `$REPO` (`git pull --rebase origin main`).
+   - Run `publish` and validate the Pages build locally:
+     ```bash
+     python3 "$REPO/scripts/bilingual_web.py" publish "$WORK/bilingual.html" \
+       --translations "$WORK/translated.json" \
+       --repo-dir "$REPO" \
+       --pages-base-url "https://hahaleyile.github.io/Web-Translate"
+
+     python3 "$REPO/scripts/build_site.py" \
+       --pages-dir "$REPO/pages" \
+       --output-dir "$WORK/_site_check" \
+       --repo-url "https://github.com/hahaleyile/Web-Translate"
+     ```
+   - Commit `pages/<slug>/` and push to `main`:
+     ```bash
+     git -C "$REPO" add pages/
+     git -C "$REPO" commit -m "Add bilingual page: <title_en>"
+     git -C "$REPO" push origin main
+     ```
+     (If direct push to `main` is blocked by branch protection/policy, push a
+     feature branch and open a PR with `gh pr create`.)
+   - Wait briefly and check the CI/CD Pages deployment status:
+     ```bash
+     gh run list -R hahaleyile/Web-Translate --limit 3 \
+       --json databaseId,workflowName,status,conclusion,url
+     ```
+   - Create an actionable `.url.json` artifact (`UserFacing: true`) pointing to
+     the live GitHub Pages article URL
+     `https://hahaleyile.github.io/Web-Translate/pages/<slug>/index.html` and
+     mention the library homepage `https://hahaleyile.github.io/Web-Translate/`.
+3. Also provide the standalone local HTML artifact in `<Artifact Directory Path>`
+   (registered with `write_to_file` + `ArtifactMetadata: { UserFacing: true, RequestFeedback: false }`)
+   if the user wants instant side-pane browsing before Pages finishes deploying.
