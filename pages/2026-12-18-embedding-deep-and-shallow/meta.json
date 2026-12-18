@@ -1,0 +1,17 @@
+{
+  "slug": "2026-12-18-embedding-deep-and-shallow",
+  "title_en": "Embedding, deep and shallow",
+  "title_zh": "深层嵌入与浅层嵌入",
+  "source_url": "https://decomposition.al/blog/2015/06/02/embedding-deep-and-shallow/",
+  "source_domain": "decomposition.al",
+  "domain": "Programming Languages / Embedded DSLs",
+  "summary": "本文探讨深层嵌入语言与浅层嵌入语言之间的界限并非非黑即白，而取决于目标操作集合与开发者共识。",
+  "tags": [
+    "DSLs",
+    "Programming Languages",
+    "Language Implementation"
+  ],
+  "saved_at": "2026-12-18T16:20:00Z",
+  "block_count": 18,
+  "glossary_count": 8
+}
