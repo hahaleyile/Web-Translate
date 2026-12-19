@@ -72,16 +72,29 @@ body {
   align-items: center;
   gap: 10px;
 }
-.mobile-sidebar-btn {
-  display: none;
+.sidebar-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: 13px;
   font-weight: 600;
   color: var(--text);
   background: var(--surface-muted);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 6px 10px;
+  border-radius: 9px;
+  padding: 6px 11px;
   cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+.sidebar-toggle-btn:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.sidebar-toggle-btn.is-open {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
 }
 .brand {
   display: flex;
@@ -136,15 +149,24 @@ body {
   border-color: var(--accent);
 }
 
-/* Main 2-column Shell */
+/* Main Shell (left sidebar collapsed by default) */
 .layout {
   max-width: 1280px;
   margin: 0 auto;
   padding: 24px 20px 64px;
   display: grid;
-  grid-template-columns: 268px minmax(0, 1fr);
-  gap: 24px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
   align-items: start;
+}
+@media (min-width: 881px) {
+  .layout.sidebar-open {
+    grid-template-columns: 268px minmax(0, 1fr);
+    gap: 24px;
+  }
+  .layout:not(.sidebar-open) .sidebar {
+    display: none;
+  }
 }
 
 /* Sidebar */
@@ -176,6 +198,20 @@ body {
   letter-spacing: 0.4px;
   margin-bottom: 6px;
   padding: 0 4px;
+}
+.sb-collapse-btn {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 2px 7px;
+  cursor: pointer;
+}
+.sb-collapse-btn:hover {
+  color: var(--accent);
+  border-color: var(--accent);
 }
 .sb-mini-btn {
   font-size: 11.5px;
@@ -899,7 +935,6 @@ html.dark .btn-danger { color: #f87171; }
     grid-template-columns: 1fr;
     padding-top: 16px;
   }
-  .mobile-sidebar-btn { display: inline-flex; align-items: center; gap: 4px; }
   .brand-sub { display: none; }
   .sidebar {
     position: fixed;

@@ -141,6 +141,16 @@ def run_e2e(screenshots_dir: Path | None = None) -> None:
                 page.click(".bi-reader-bar__home")
                 page.wait_for_selector("#cards-grid")
 
+                # Sidebar MUST be collapsed by default on fresh desktop load
+                assert not page.locator("#sidebar").is_visible()
+                assert page.locator("#sidebar-toggle-btn").get_attribute("aria-expanded") == "false"
+                maybe_shot(page, "04a_home_desktop_collapsed.png")
+
+                # Expand sidebar via topbar button
+                page.click("#sidebar-toggle-btn")
+                page.wait_for_selector("#sidebar", state="visible")
+                assert page.locator("#sidebar-toggle-btn").get_attribute("aria-expanded") == "true"
+
                 assert page.locator("#cnt-all").inner_text() == "3"
                 assert page.locator("#cnt-starred").inner_text() == "2"
                 assert page.locator("#cnt-noted").inner_text() == "2"
@@ -163,7 +173,14 @@ def run_e2e(screenshots_dir: Path | None = None) -> None:
                 assert dsl_row.locator(".sb-count").inner_text() == "1"
                 type_row = page.locator("#category-tree .tree-row", has=page.locator('.tree-label-btn[title="PL/类型论"]'))
                 assert type_row.locator(".sb-count").inner_text() == "1"
-                maybe_shot(page, "04_home_desktop_light.png")
+                maybe_shot(page, "04b_home_desktop_expanded.png")
+
+                # Collapse via in-sidebar '‹ 收起' button, then re-expand
+                page.click("#sidebar-close-btn")
+                assert not page.locator("#sidebar").is_visible()
+                assert page.locator("#sidebar-toggle-btn").get_attribute("aria-expanded") == "false"
+                page.click("#sidebar-toggle-btn")
+                page.wait_for_selector("#sidebar", state="visible")
 
                 # --- Flow D: Filtering, note search, collapse, create/rename/delete ---
                 def visible_card_count() -> int:
@@ -184,6 +201,7 @@ def run_e2e(screenshots_dir: Path | None = None) -> None:
                 pl_row.locator(".tree-caret").click()
                 assert page.locator("#category-tree .tree-children.is-collapsed").count() == 1
                 page.reload(wait_until="domcontentloaded")
+                assert page.locator("#sidebar").is_visible()
                 assert page.locator("#category-tree .tree-children.is-collapsed").count() == 1
                 page.locator("#category-tree .tree-row", has=page.locator('.tree-label-btn[title="PL"]')).locator(".tree-caret").click()
                 assert page.locator("#category-tree .tree-children.is-collapsed").count() == 0
@@ -264,7 +282,7 @@ def run_e2e(screenshots_dir: Path | None = None) -> None:
                 maybe_shot(page, "06_home_desktop_dark.png")
 
                 page.set_viewport_size({"width": 390, "height": 844})
-                page.click("#mobile-sidebar-btn")
+                page.click("#sidebar-toggle-btn")
                 page.wait_for_selector("#sidebar.is-open")
                 page.wait_for_timeout(220)
                 maybe_shot(page, "07_home_mobile_drawer.png")
