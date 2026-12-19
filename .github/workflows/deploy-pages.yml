@@ -26,6 +26,11 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Install Python dependencies and run unit tests
+        run: |
+          pip install -q -r requirements.txt
+          python3 -m unittest discover -s tests -p "test_*_unit.py" -v
+
       - name: Validate and build bilingual library site
         run: |
           python3 scripts/build_site.py \

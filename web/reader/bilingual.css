@@ -1,0 +1,152 @@
+/* === Bilingual Reader Styles (Immersive-Translate Red-Underline Preset) === */
+.bi-trans {
+  display: block !important;
+  margin-top: 0.32em !important;
+  font-family: inherit, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+}
+.bi-trans-text {
+  display: inline !important;
+  border-bottom: 1px solid #ee1f11 !important;
+  padding-bottom: 3px !important;
+  -webkit-box-decoration-break: clone !important;
+  box-decoration-break: clone !important;
+  line-height: 1.66 !important;
+}
+.bi-trans-text a {
+  text-decoration: underline;
+  text-underline-offset: 1px;
+}
+h1 .bi-trans, h2 .bi-trans, h3 .bi-trans, h4 .bi-trans {
+  margin-top: 0.28em !important;
+  font-size: 0.88em;
+}
+h1 .bi-trans-text, h2 .bi-trans-text, h3 .bi-trans-text {
+  line-height: 1.48 !important;
+}
+h1 .bi-trans-text a, h2 .bi-trans-text a, h3 .bi-trans-text a {
+  color: inherit;
+  text-decoration: none;
+}
+.footnotes .bi-trans-text, [role="doc-endnotes"] .bi-trans-text {
+  padding-bottom: 2px !important;
+  line-height: 1.65 !important;
+}
+
+/* Mode switches */
+body.bi-mode-en .bi-trans { display: none !important; }
+body.bi-mode-zh .bi-orig { display: none !important; }
+body.bi-mode-zh .bi-trans { margin-top: 0 !important; }
+
+body.bi-underline-soft .bi-trans-text {
+  border-bottom: 1px dashed rgba(0, 146, 202, 0.55) !important;
+}
+body.bi-underline-none .bi-trans-text {
+  border-bottom: none !important;
+  padding-bottom: 0 !important;
+}
+
+/* Floating reader control bar (isolated from host page CSS) */
+.bi-reader-bar {
+  all: initial;
+  position: fixed !important;
+  right: 16px !important;
+  bottom: 16px !important;
+  z-index: 2147483640 !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  padding: 5px 6px !important;
+  background: rgba(255, 255, 255, 0.95) !important;
+  backdrop-filter: blur(8px) !important;
+  -webkit-backdrop-filter: blur(8px) !important;
+  border: 1px solid rgba(0, 0, 0, 0.16) !important;
+  border-radius: 999px !important;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.16) !important;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif !important;
+  font-size: 12px !important;
+  line-height: 1 !important;
+  color: #222831 !important;
+  box-sizing: border-box !important;
+}
+.bi-reader-bar * {
+  box-sizing: border-box !important;
+  font-family: inherit !important;
+}
+.bi-reader-bar__group {
+  display: inline-flex !important;
+  background: #eceef1 !important;
+  border-radius: 999px !important;
+  padding: 2px !important;
+  gap: 2px !important;
+}
+.bi-reader-bar__btn {
+  all: unset;
+  cursor: pointer !important;
+  color: #393e46 !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  padding: 5px 9px !important;
+  border-radius: 999px !important;
+  white-space: nowrap !important;
+  transition: background 0.15s ease, color 0.15s ease !important;
+}
+.bi-reader-bar__btn:hover { color: #0077b6 !important; }
+.bi-reader-bar__btn.is-active {
+  background: #0092ca !important;
+  color: #ffffff !important;
+}
+.bi-reader-bar__sep {
+  display: inline-block !important;
+  width: 1px !important;
+  height: 16px !important;
+  background: #d5d7da !important;
+  margin: 0 2px !important;
+}
+.bi-reader-bar__style-btn {
+  all: unset;
+  cursor: pointer !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+  color: #393e46 !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  padding: 5px 8px !important;
+  border-radius: 999px !important;
+  white-space: nowrap !important;
+}
+.bi-reader-bar__style-btn:hover { background: #eceef1 !important; }
+.bi-reader-bar__swatch {
+  display: inline-block !important;
+  width: 12px !important;
+  height: 2px !important;
+  background: #ee1f11 !important;
+  border-radius: 1px !important;
+}
+.bi-reader-bar__link {
+  all: unset;
+  cursor: pointer !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  padding: 5px 8px !important;
+  border-radius: 999px !important;
+  color: #0092ca !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  white-space: nowrap !important;
+  text-decoration: none !important;
+}
+.bi-reader-bar__link:hover { background: #eceef1 !important; color: #006e98 !important; }
+
+@media (max-width: 480px) {
+  .bi-reader-bar {
+    left: 10px !important;
+    right: 10px !important;
+    bottom: 10px !important;
+    justify-content: space-between !important;
+  }
+  .bi-reader-bar__link-text { display: none !important; }
+}
+@media print {
+  .bi-reader-bar { display: none !important; }
+}

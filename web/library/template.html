@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{SITE_TITLE}}</title>
+  <link rel="stylesheet" href="{{CSS_HREF}}">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-wrap">
+        <button id="mobile-sidebar-btn" class="mobile-sidebar-btn" type="button">📂 分类与收藏</button>
+        <a class="brand" href="./">
+          <span class="brand-mark">双语</span>
+          <span>
+            <span class="brand-title">{{SITE_TITLE}}</span>
+            <span class="brand-sub">SingleFile 原貌 · 全文术语锁定 · 层级收藏与备注</span>
+          </span>
+        </a>
+      </div>
+      <div class="topbar-actions">
+        <button type="button" class="header-btn" data-action="export" title="导出收藏、分类与备注为 JSON">导出备份</button>
+        <button type="button" class="header-btn" data-action="import" title="从 JSON 恢复或合并收藏与备注">导入备份</button>
+        <button id="theme-toggle" class="header-btn" type="button" title="切换浅色/深色模式">浅色 / 深色</button>
+        {{REPO_LINK}}
+      </div>
+    </div>
+  </header>
+
+  <div id="sidebar-backdrop" class="sidebar-backdrop"></div>
+
+  <div class="layout">
+    <aside id="sidebar" class="sidebar" aria-label="收藏与分类导航">
+      <div>
+        <div class="sb-section-head"><span>书库视图</span></div>
+        <nav class="sb-nav">
+          <button type="button" class="sb-item active" data-view="all">
+            <span>📚 全部文章</span><span id="cnt-all" class="sb-count">{{ENTRIES_COUNT}}</span>
+          </button>
+          <button type="button" class="sb-item" data-view="starred">
+            <span>★ 我的收藏</span><span id="cnt-starred" class="sb-count">0</span>
+          </button>
+          <button type="button" class="sb-item" data-view="noted">
+            <span>📝 含备注</span><span id="cnt-noted" class="sb-count">0</span>
+          </button>
+          <button type="button" class="sb-item" data-view="uncategorized">
+            <span>📥 未分类收藏</span><span id="cnt-uncat" class="sb-count">0</span>
+          </button>
+        </nav>
+      </div>
+
+      <div>
+        <div class="sb-section-head">
+          <span>收藏分类树</span>
+          <button type="button" id="sb-new-cat-toggle" class="sb-mini-btn">+ 新建</button>
+        </div>
+        <form id="sb-new-cat-form" class="sb-new-cat">
+          <input id="sb-new-cat-input" type="text" placeholder="如 PL/类型论" />
+          <button type="submit">确定</button>
+        </form>
+        <div id="category-tree"></div>
+      </div>
+
+      <div class="sb-backup">
+        <div class="sb-section-head" style="margin-bottom:0;"><span>本地备份与迁移</span></div>
+        <div class="sb-backup-row">
+          <button type="button" class="sb-backup-btn" data-action="export">⬇ 导出 JSON</button>
+          <button type="button" class="sb-backup-btn" data-action="import">⬆ 导入 JSON</button>
+        </div>
+        <div class="sb-backup-hint">收藏、层级分类与备注保存在当前浏览器本地，支持首页与文章阅读页实时同步。</div>
+      </div>
+    </aside>
+
+    <main class="main-col">
+      <section class="hero">
+        <div>
+          <h1>双语网页归档书库</h1>
+          <p>支持层级多标签（<code>父分类/子分类</code>）与文章个人备注，实时检索正文摘要与笔记。</p>
+        </div>
+        <div class="hero-stats">
+          <div class="stat-pill"><strong>{{ENTRIES_COUNT}}</strong>篇归档</div>
+          <div class="stat-pill"><strong id="stat-starred">0</strong>篇收藏</div>
+          <div class="stat-pill"><strong id="stat-noted">0</strong>条备注</div>
+          <div class="stat-pill"><strong>{{TOTAL_BLOCKS}}</strong>段双语</div>
+        </div>
+      </section>
+
+      <section class="controls">
+        <input id="search-input" class="search-box" type="search" placeholder="搜索中英文标题、摘要、收藏分类、个人备注或域名…" aria-label="搜索双语网页" />
+        <div id="active-bar" class="active-bar"></div>
+        <div class="filters" id="tag-filters">
+          {{TAG_BUTTONS}}
+        </div>
+      </section>
+
+      <section class="grid" id="cards-grid">
+        {{CARDS_HTML}}
+      </section>
+      {{EMPTY_STATE}}
+    </main>
+  </div>
+
+  <!-- Bookmark / Category / Note Modal -->
+  <div id="edit-modal-overlay" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="edit-modal-title">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="edit-modal-title" class="modal-title">编辑收藏与备注</h3>
+        <button type="button" class="modal-close" data-close-modal aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <div style="display:flex;align-items:center;justify-content:space-between;">
+          <span style="font-size:13px;color:var(--text-muted);">收藏状态</span>
+          <button type="button" id="edit-modal-star" class="btn-star">☆ 收藏本篇</button>
+        </div>
+        <div>
+          <div class="modal-field-head">
+            <span>层级分类（可多选）</span>
+            <span style="font-weight:400;font-size:11.5px;">用 / 划分层级，如 PL/类型论</span>
+          </div>
+          <div id="edit-modal-chips" class="modal-chips"></div>
+          <div class="modal-input-row">
+            <input id="edit-modal-cat-input" class="modal-input" type="text" list="edit-modal-cat-datalist" placeholder="输入新分类路径并回车，如 逻辑/证明论" />
+            <datalist id="edit-modal-cat-datalist"></datalist>
+            <button type="button" id="edit-modal-add-cat" class="btn-secondary" style="white-space:nowrap;">添加</button>
+          </div>
+        </div>
+        <div>
+          <div class="modal-field-head">
+            <span>个人备注</span>
+            <span style="font-weight:400;font-size:11.5px;">支持在书库首页全文检索</span>
+          </div>
+          <textarea id="edit-modal-note" class="modal-textarea" placeholder="写下你的阅读笔记、疑问、关联文章或精华摘录…"></textarea>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn-secondary" data-close-modal>取消</button>
+        <button type="button" id="edit-modal-save" class="btn-primary">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Import Confirmation Modal -->
+  <div id="import-modal-overlay" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="import-modal-title">
+    <div class="modal" style="max-width:440px;">
+      <div class="modal-head">
+        <h3 id="import-modal-title" class="modal-title">导入收藏与备注备份</h3>
+        <button type="button" class="modal-close" data-close-import aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <div id="import-modal-summary" class="import-summary"></div>
+        <div style="font-size:12.5px;color:var(--text-muted);line-height:1.55;">
+          • <strong>智能合并</strong>：保留当前浏览器已有收藏、分类与备注，并合入备份内容。<br />
+          • <strong>完全替换</strong>：清空当前本地收藏数据，完全恢复为该备份文件的内容。
+        </div>
+      </div>
+      <div class="modal-foot" style="justify-content:flex-end;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn-secondary" data-close-import>取消</button>
+        <button type="button" id="import-modal-replace" class="btn-danger">完全替换</button>
+        <button type="button" id="import-modal-merge" class="btn-primary">智能合并（推荐）</button>
+      </div>
+    </div>
+  </div>
+
+  <input id="import-file-input" type="file" accept="application/json,.json" style="display:none;" />
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>window.__PAGES__ = {{ENTRIES_JSON}};</script>
+  <script src="{{STORE_JS_SRC}}"></script>
+  <script src="{{LIBRARY_JS_SRC}}"></script>
+</body>
+</html>

@@ -27,19 +27,20 @@ main-content paragraph, frozen cookie-banner removal, a floating
 - **GitHub Pages Base URL**: `https://hahaleyile.github.io/Web-Translate/`
 - **Per-Article URL Pattern**: `https://hahaleyile.github.io/Web-Translate/pages/<slug>/index.html`
 
-## Repository Scripts
+## Repository Scripts & Frontend Assets
 
-Located in the repository root's `scripts/` directory (relative to this skill:
-`../../../scripts/`):
+Located in the repository root's `scripts/` and `web/` directories (relative to
+this skill: `../../../scripts/` and `../../../web/`):
 
 - [single-file-wrapper.mjs](../../../scripts/single-file-wrapper.mjs) — Node 22+
   compatible ESM wrapper for `single-file-cli@2.37+` (polyfills `CloseEvent` on
   Node 22).
-- [bilingual_web.py](../../../scripts/bilingual_web.py) — Unified CLI with
-  subcommands `capture`, `extract`, `plan-context`, `translate-api`, `audit`,
-  `inject`, `verify`, and `publish`.
-- [build_site.py](../../../scripts/build_site.py) — Static library index builder
-  used locally and by GitHub Actions CI/CD.
+- [bilingual_web.py](../../../scripts/bilingual_web.py) + `scripts/pipeline/` —
+  Modular CLI with subcommands `capture`, `extract`, `plan-context`,
+  `translate-api`, `audit`, `inject`, `verify`, and `publish`.
+- [build_site.py](../../../scripts/build_site.py) — Static library builder
+  reading templates and bookmark/reader assets from `web/` (`web/shared/`,
+  `web/library/`, `web/reader/`).
 
 ## Prerequisites (Fresh VM Setup)
 

@@ -24,15 +24,31 @@
 Web-Translate/
 ├── .agents/skills/bilingual-webpage/
 │   └── SKILL.md                        # Antigravity 工作区 Skill（自动发现与版本管理）
-├── .github/workflows/deploy-pages.yml  # GitHub Pages CI/CD 工作流
+├── .github/workflows/deploy-pages.yml  # GitHub Pages CI/CD（自动运行单元测试并构建发布）
 ├── pages/
 │   └── <slug>/
 │       ├── index.html                  # 自包含双语单文件网页
 │       └── meta.json                   # 标题、原链接、摘要、标签与统计元数据
+├── web/                                # 原生模块化前端源码（零前端打包器）
+│   ├── shared/
+│   │   └── bookmark_store.js           # 书库首页与阅读页共用的 localStorage 状态存储
+│   ├── library/                        # 书库首页（构建后输出至 _site/assets/ 可缓存）
+│   │   ├── template.html
+│   │   ├── library.css
+│   │   └── library.js
+│   └── reader/                         # 双语阅读页内联样式、控制条与收藏浮窗
+│       ├── bilingual.css / bilingual.js
+│       └── bookmark.css / bookmark.js / panel.html
 ├── scripts/
+│   ├── bilingual_web.py                # 统一 CLI 入口（8 个子命令）
+│   ├── build_site.py                   # 静态书库构建器（读取 web/ 模板与静态资源）
 │   ├── single-file-wrapper.mjs         # single-file-cli Node 22+ 封装
-│   ├── bilingual_web.py                # capture / extract / plan-context / translate-api / audit / inject / verify / publish
-│   └── build_site.py                   # 静态书库首页生成器
+│   └── pipeline/                       # 按阶段拆分的纯 Python 流水线模块
+│       ├── capture.py / extract.py / context.py
+│       └── translate.py / audit.py / inject.py / verify.py / publish.py
+├── tests/
+│   ├── test_pipeline_unit.py           # 流水线与站点构建单元测试
+│   └── test_bookmarks_e2e.py           # Playwright 全流程收藏/分类树/备份 E2E 测试
 ├── package.json
 └── requirements.txt
 ```
@@ -66,6 +82,15 @@ python3 scripts/bilingual_web.py inject work/marked.html work/translated.json -o
 python3 scripts/bilingual_web.py publish work/bilingual.html --translations work/translated.json --repo-dir .
 python3 scripts/build_site.py --pages-dir pages --output-dir _site --repo-url "https://github.com/hahaleyile/Web-Translate"
 
-# 7. 提交并推送至 main，自动触发 GitHub Pages 部署
+# 7. 提交并推送至 main，自动运行单元测试并部署 GitHub Pages
 git add pages/ && git commit -m "Add bilingual page: <title>" && git push origin main
+```
+
+### 运行测试
+```bash
+# 单元测试（CI 自动执行）
+python3 -m unittest discover -s tests -p "test_*_unit.py" -v
+
+# Playwright 端到端测试（验证收藏、层级分类树、备注检索与 JSON 导入导出）
+python3 tests/test_bookmarks_e2e.py
 ```
