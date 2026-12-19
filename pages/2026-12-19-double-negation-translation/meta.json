@@ -1,0 +1,18 @@
+{
+  "slug": "2026-12-19-double-negation-translation",
+  "title_en": "Double-negation translation",
+  "title_zh": "双重否定翻译",
+  "source_url": "https://en.wikipedia.org/wiki/Double-negation_translation",
+  "source_domain": "en.wikipedia.org",
+  "domain": "Mathematical Logic / Proof Theory",
+  "summary": "本条目系统介绍数理逻辑证明论中的“双重否定翻译”（又称负翻译），即通过将公式映射为经典等价但在直觉主义下不等价的公式，把经典逻辑嵌入直觉主义逻辑的一般方法。在命题逻辑层面，条目阐述了格利文科定理（将 φ 映射为 ¬¬φ）及其推论（可推演性与经典可满足性/直觉主义一致性等价）。在一阶逻辑层面，详细给出哥德尔–根岑翻译的归纳定义，并介绍了德摩根律等价变体、黑田翻译以及与函数式编程按名调用 CPS 变换对应的柯尔莫哥洛夫翻译，同时说明了为何单纯的 ¬¬φ 映射因双重否定移位在直觉主义谓词逻辑中不可证而失效。最后给出了基本可靠性定理，以及哥德尔在算术中的应用——将皮亚诺算术嵌入海廷算术以证明相对一致性，并结合弗里德曼翻译得到 Π⁰₂-保守性结果。",
+  "tags": [
+    "Mathematical Logic",
+    "Proof Theory",
+    "Intuitionistic Logic",
+    "Wikipedia"
+  ],
+  "saved_at": "2026-12-19T05:35:59Z",
+  "block_count": 62,
+  "glossary_count": 53
+}
