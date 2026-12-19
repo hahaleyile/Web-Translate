@@ -29,11 +29,26 @@ from pipeline import (  # noqa: E402
     cmd_capture,
     cmd_extract,
     cmd_inject,
+    cmd_patches,
     cmd_plan_context,
     cmd_publish,
     cmd_translate_api,
     cmd_verify,
 )
+
+
+def _add_patch_args(subparser: argparse.ArgumentParser) -> None:
+    subparser.add_argument("--patches-dir", help="Override directory containing .wpatch site patch files")
+    subparser.add_argument(
+        "--patch",
+        action="append",
+        help="Extra .wpatch file to load (repeatable; overrides built-in patch of same name)",
+    )
+    subparser.add_argument(
+        "--no-site-patch",
+        action="store_true",
+        help="Disable URL-based .wpatch site patches for this step",
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -57,6 +72,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_cap.add_argument("--user-agent", help="Custom browser User-Agent")
     p_cap.add_argument("--extra-browser-arg", action="append", help="Extra Chrome flag")
     p_cap.add_argument("--singlefile-arg", action="append", help="Extra raw single-file-cli flag")
+    _add_patch_args(p_cap)
     p_cap.set_defaults(func=cmd_capture)
 
     p_ext = sub.add_parser("extract", help="Detect main content and extract translatable blocks JSON")
@@ -67,6 +83,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ext.add_argument("--source-url", help="Override source URL metadata")
     p_ext.add_argument("--glossary", help="Optional custom glossary JSON file to pre-populate translation_context")
     p_ext.add_argument("--no-title", action="store_true", help="Do not include external H1 title")
+    _add_patch_args(p_ext)
     p_ext.set_defaults(func=cmd_extract)
 
     p_plan = sub.add_parser(
@@ -128,6 +145,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_inj.add_argument("--lang", default="zh-CN", help="BCP-47 lang attribute for translations")
     p_inj.add_argument("--source-url", help="Override original webpage URL in floating bar")
     p_inj.add_argument("--keep-popups", action="store_true", help="Keep frozen cookie consent overlays")
+    _add_patch_args(p_inj)
     p_inj.set_defaults(func=cmd_inject)
 
     p_ver = sub.add_parser("verify", help="Verify bilingual output and optionally capture screenshots")
@@ -152,6 +170,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_pub.add_argument("--glossary-count", type=int, default=0, help="Fallback glossary count if --translations omitted")
     p_pub.add_argument("--pages-base-url", default="https://hahaleyile.github.io/Web-Translate", help="GitHub Pages base URL")
     p_pub.set_defaults(func=cmd_publish)
+
+    p_pat = sub.add_parser("patches", help="List and validate .wpatch site patches or test URL matching")
+    p_pat.add_argument("--url", help="Optional URL to test which patches match")
+    p_pat.add_argument("--patches-dir", help="Override directory containing .wpatch files")
+    p_pat.add_argument("--patch", action="append", help="Extra .wpatch file to include (repeatable)")
+    p_pat.set_defaults(func=cmd_patches)
 
     return parser
 

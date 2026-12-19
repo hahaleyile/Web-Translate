@@ -7,16 +7,17 @@
 ## 核心特性
 
 1. **原汁原味离线单文件**：借助 `single-file-cli` + 无头 Chrome 渲染并内联 CSS、字体、图片、MathJax/KaTeX 公式与代码高亮，自动清理冻结的 Cookie 同意弹窗与广告 iframe。
-2. **沉浸式红线双语排版与阅读内嵌收藏**：在正文主内容区各段落下方注入 `#ee1f11` 细红下划线中文译文，保留行内链接、强调、代码块与公式；右下角悬浮条一键切换 **双语 / 原文 / 译文**、**红线 / 虚线 / 无线**、**← 书库** 返回链接，以及 **☆ 收藏** 面板（阅读时随手收藏、勾选/新增层级分类与撰写自动保存的个人备注）。
-3. **三阶段全文感知 + 术语一致性审计**：
+2. **类 CSS 站点补丁 DSL（`patches/*.wpatch`）**：支持按 URL 正则/通配符自动生效的声明式补丁语言，集中管理主容器选择（`extract: main`）、弹窗与噪点清理（`dom: remove` / `unwrap` / `class-add` / `style-remove`）、视觉保留跳过（`extract: skip`）、导读块纳入（`extract: block`）、行内角标/回链保护（`inline: keep` / `unwrap`）与附加阅读样式（`@inject-css`），内置 `wikipedia.wpatch` 与 `stackexchange.wpatch`，无需改 Python 代码即可扩展新站点。
+3. **沉浸式红线双语排版与阅读内嵌收藏**：在正文主内容区各段落下方注入 `#ee1f11` 细红下划线中文译文，保留行内链接、强调、代码块与公式；右下角悬浮条一键切换 **双语 / 原文 / 译文**、**红线 / 虚线 / 无线**、**← 书库** 返回链接，以及 **☆ 收藏** 面板（阅读时随手收藏、勾选/新增层级分类与撰写自动保存的个人备注）。
+4. **三阶段全文感知 + 术语一致性审计**：
    - **Pass 1 (`plan-context`)**：通读全文生成领域、风格、摘要、强制术语表与保留英文词表（支持 `--glossary custom.json` 覆盖）。
    - **Pass 2 (`translate-api` 或 Agent 精翻)**：缓存友好型 System Prompt（短中篇内嵌全文，长文内嵌目录大纲）+ 当前小节 + 前 3 块 / 后 2 块滑动上下文窗口。
    - **Pass 3 (`audit --strict`)**：确定性检查漏翻、丢链、丢失占位符（MathJax/脚注/SVG）以及术语表漂移（长词优先掩码）。
-4. **层级多标签收藏、备注检索与 JSON 备份**：
+5. **层级多标签收藏、备注检索与 JSON 备份**：
    - **层级多标签（`父分类/子分类`）**：一篇文章可同时归属多个层级路径（如 `PL/类型论`、`工具/Agda`），书库左侧边栏自动渲染为可折叠的树形目录并按父节点聚合统计去重文章数，支持新建、前缀批量重命名与删除。
    - **个人备注与全文检索**：每篇文章支持写入阅读心得与关键摘录，卡片直接展示备注预览，搜索框同时检索标题、摘要、域名、收藏分类与个人备注。
    - **零登录离线存储 + JSON 迁移**：数据保存在浏览器 `localStorage`（书库首页与所有文章阅读页同源实时同步），支持一键 **导出 JSON** 与 **导入 JSON（智能合并 / 完全替换）**。
-5. **CI/CD 自动构建与发布**：每次向 `main` 推送新的 `pages/<slug>/{index.html,meta.json}`，GitHub Actions（[deploy-pages.yml](.github/workflows/deploy-pages.yml)）自动调用 `scripts/build_site.py` 重建书库首页、为所有历史与新增页面注入内嵌收藏条并部署到 GitHub Pages。
+6. **CI/CD 自动构建与发布**：每次向 `main` 推送新的 `pages/<slug>/{index.html,meta.json}`，GitHub Actions（[deploy-pages.yml](.github/workflows/deploy-pages.yml)）自动调用 `scripts/build_site.py` 重建书库首页、为所有历史与新增页面注入内嵌收藏条并部署到 GitHub Pages。
 
 ## 目录结构
 
@@ -25,6 +26,9 @@ Web-Translate/
 ├── .agents/skills/bilingual-webpage/
 │   └── SKILL.md                        # Antigravity 工作区 Skill（自动发现与版本管理）
 ├── .github/workflows/deploy-pages.yml  # GitHub Pages CI/CD（自动运行单元测试并构建发布）
+├── patches/                            # 类 CSS 站点补丁 DSL 规则目录（按 URL 自动匹配）
+│   ├── wikipedia.wpatch                # Wikipedia：筹款弹窗、惰性 MathML、导航盒、引用与文献正体
+│   └── stackexchange.wpatch            # Stack Exchange / Stack Overflow / MathOverflow 多容器问答
 ├── pages/
 │   └── <slug>/
 │       ├── index.html                  # 自包含双语单文件网页
@@ -40,14 +44,14 @@ Web-Translate/
 │       ├── bilingual.css / bilingual.js
 │       └── bookmark.css / bookmark.js / panel.html
 ├── scripts/
-│   ├── bilingual_web.py                # 统一 CLI 入口（8 个子命令）
+│   ├── bilingual_web.py                # 统一 CLI 入口（9 个子命令）
 │   ├── build_site.py                   # 静态书库构建器（读取 web/ 模板与静态资源）
 │   ├── single-file-wrapper.mjs         # single-file-cli Node 22+ 封装
 │   └── pipeline/                       # 按阶段拆分的纯 Python 流水线模块
-│       ├── capture.py / extract.py / context.py
+│       ├── capture.py / extract.py / patch_dsl.py / context.py
 │       └── translate.py / audit.py / inject.py / verify.py / publish.py
 ├── tests/
-│   ├── test_pipeline_unit.py           # 流水线与站点构建单元测试
+│   ├── test_pipeline_unit.py           # 流水线、.wpatch DSL 与站点构建单元测试
 │   └── test_bookmarks_e2e.py           # Playwright 全流程收藏/分类树/备份 E2E 测试
 ├── package.json
 └── requirements.txt
@@ -63,10 +67,13 @@ pip install -r requirements.txt
 
 ### 完整流程
 ```bash
-# 1. 抓取自包含纯 HTML
-python3 scripts/bilingual_web.py capture "<URL>" -o work/snapshot.html --wait-delay 2000
+# 0. 可选：查看/校验已加载的 .wpatch 站点补丁或测试 URL 匹配
+python3 scripts/bilingual_web.py patches --url "https://en.wikipedia.org/wiki/Cook%E2%80%93Levin_theorem"
 
-# 2. 抽取正文块（支持博客、文档及 Stack Exchange 多容器 Q&A）
+# 1. 抓取自包含纯 HTML（自动应用匹配补丁的 wait-delay）
+python3 scripts/bilingual_web.py capture "<URL>" -o work/snapshot.html
+
+# 2. 抽取正文块（自动应用匹配的 patches/*.wpatch，可用 --patch / --no-site-patch 覆盖）
 python3 scripts/bilingual_web.py extract work/snapshot.html -o work/blocks.json --marked-html work/marked.html
 
 # 3. 翻译（二选一：AI Agent 直接填写 translation_context & translation_html，或调用 API）
@@ -75,7 +82,7 @@ OPENAI_API_KEY=... python3 scripts/bilingual_web.py translate-api work/blocks.js
 # 4. 严格术语与标签审计
 python3 scripts/bilingual_web.py audit work/translated.json --strict
 
-# 5. 注入双语排版与悬浮阅读条
+# 5. 注入双语排版与悬浮阅读条（自动追加补丁中的 @inject-css）
 python3 scripts/bilingual_web.py inject work/marked.html work/translated.json -o work/bilingual.html
 
 # 6. 归档到 pages/ 并本地验证站点构建

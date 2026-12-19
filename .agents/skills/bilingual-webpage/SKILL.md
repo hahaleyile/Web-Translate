@@ -37,7 +37,9 @@ this skill: `../../../scripts/` and `../../../web/`):
   Node 22).
 - [bilingual_web.py](../../../scripts/bilingual_web.py) + `scripts/pipeline/` —
   Modular CLI with subcommands `capture`, `extract`, `plan-context`,
-  `translate-api`, `audit`, `inject`, `verify`, and `publish`.
+  `translate-api`, `audit`, `inject`, `verify`, `publish`, and `patches`.
+- `patches/*.wpatch` — CSS-like site-patch DSL rules matched automatically by
+  source URL (built-in `wikipedia.wpatch` and `stackexchange.wpatch`).
 - [build_site.py](../../../scripts/build_site.py) — Static library builder
   reading templates and bookmark/reader assets from `web/` (`web/shared/`,
   `web/library/`, `web/reader/`).
@@ -73,7 +75,9 @@ python3 "$REPO/scripts/bilingual_web.py" capture \
 - Uses standard plain HTML (`--compress-content=false`), **not** SingleFileZ ZIP.
 - Keeps responsive `@media` CSS, strips ad/tracker iframes, disables SingleFile
   meta CSP, and relaxes Node TLS verification for older subresource hosts.
-- For MathJax/KaTeX or slow SPAs, increase `--wait-delay 2500`.
+- URL-matched `patches/*.wpatch` rules automatically supply recommended
+  `wait-delay` when `--wait-delay` is omitted. For MathJax/KaTeX or slow SPAs,
+  pass `--wait-delay 2500`.
 
 ### 2. Extract main-content translatable blocks
 
@@ -84,11 +88,16 @@ python3 "$REPO/scripts/bilingual_web.py" extract \
   --marked-html "$WORK/marked.html"
 ```
 
-- Auto-supports standard blogs/articles AND multi-container Q&A sites (e.g.
-  Stack Exchange `#question-header h1`, `#question .s-prose`,
-  `#answers .answer .s-prose`).
-- Override with `--selector "<CSS selector>"` if needed; pass `--glossary <file>`
-  if the user supplied custom terminology.
+- Auto-applies URL-matched `patches/*.wpatch` rules (e.g., `wikipedia.wpatch`
+  automatically selects `#firstHeading` + `.mw-parser-output`, removes
+  fundraising banners & `.cs1-maint`, restores native MathML from lazy MathJax,
+  skips `.navbox` & pure-formula cells, includes `.hatnote`, freezes
+  `sup.reference`/`.mw-cite-backlink`, and keeps `cite.citation` upright;
+  `stackexchange.wpatch` selects multi-container Q&A blocks).
+- Inspect/test patches with `python3 "$REPO/scripts/bilingual_web.py" patches --url "<URL>"`.
+- Override with `--selector "<CSS selector>"`, `--patch <file.wpatch>`, or
+  `--no-site-patch` if needed; pass `--glossary <file>` if the user supplied
+  custom terminology.
 
 ### 3. Pass 1 — Full-Article Context & Glossary Lock (Required Before Translating)
 

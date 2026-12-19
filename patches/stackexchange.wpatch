@@ -1,0 +1,10 @@
+/* Stack Exchange / Stack Overflow / MathOverflow multi-container Q&A patch */
+@site stackexchange {
+  match: /^https?:\/\/([a-z0-9-]+\.)*(stackexchange\.com|stackoverflow\.com|mathoverflow\.net|superuser\.com|serverfault\.com|askubuntu\.com)\//i;
+}
+
+#question-header h1,
+#question .s-prose,
+#answers .answer .s-prose {
+  extract: main;
+}

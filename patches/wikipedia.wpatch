@@ -1,0 +1,96 @@
+/* Wikipedia article patch (all language editions) */
+@site wikipedia {
+  match: /^https?:\/\/([a-z0-9-]+\.)*wikipedia\.org\//i;
+  wait-delay: 2500ms;
+  skip-pure-formula: true;
+}
+
+/* 1. Main content container: primary title + article body (excludes bottom #catlinks) */
+#firstHeading,
+#mw-content-text .mw-parser-output {
+  extract: main;
+}
+
+/* 2. Remove frozen fundraising/site notice banners & hidden CS1 template maintenance warnings */
+#centralNotice,
+#siteNotice,
+.vector-sitenotice-container,
+dialog.frb-dialog,
+.cs1-maint,
+.cs1-hidden-error {
+  dom: remove;
+}
+
+/* 3. Keep visually intact, but skip during translatable block extraction */
+.navbox,
+.vertical-navbox,
+.navbox-styles,
+.mw-authority-control,
+.portalbox,
+.sistersitebox,
+.side-box,
+.mbox-small,
+.shortdescription,
+.mw-editsection,
+.mw-empty-elt {
+  extract: skip;
+}
+
+/* 4. Include non-standard block elements (hatnotes like "Main article: ...") */
+.hatnote {
+  extract: block;
+}
+
+/* 5. Inline serialization: freeze footnote numbers & backlinks, unwrap cite.citation */
+sup.reference,
+.mw-cite-backlink {
+  inline: keep;
+}
+
+cite.citation {
+  inline: unwrap;
+}
+
+/* 6. Conditional MathML repair (executed sequentially top-to-bottom):
+ *    a) Legacy MediaWiki Mathoid with a visible fallback SVG <img> and no <mjx-container>:
+ *       drop the hidden a11y MathML duplicate so the SVG image is kept alone.
+ *    b) Parsoid + MathJax lazy/duplicate placeholders:
+ *       remove <mjx-container> stubs and unwrap hidden .mwe-math-mathml-a11y so native <math> renders.
+ */
+.mwe-math-element:has(img[class*="mwe-math-fallback-image"][src]:not([src=""])):not(:has(mjx-container)) > .mwe-math-mathml-a11y {
+  dom: remove;
+}
+
+.mwe-math-mathml-a11y:has(math) + mjx-container,
+mjx-container:has(+ .mwe-math-mathml-a11y),
+mjx-container:has(mjx-lazy) {
+  dom: remove;
+}
+
+.mwe-math-mathml-a11y > math {
+  style-remove: display;
+}
+
+.mwe-math-mathml-a11y:has(math) {
+  dom: unwrap;
+}
+
+/* 7. Safety-net popup cleanup during inject (for snapshots extracted earlier) */
+@phase inject {
+  #centralNotice,
+  #siteNotice,
+  .vector-sitenotice-container,
+  dialog.frb-dialog {
+    dom: remove;
+  }
+}
+
+/* 8. Ensure Chinese bibliography citations stay upright like Wikipedia's cite.citation */
+@inject-css {
+  .mw-parser-output .bi-trans-text cite {
+    font-style: inherit;
+  }
+  .mw-parser-output .bi-trans-text math {
+    font-style: normal;
+  }
+}

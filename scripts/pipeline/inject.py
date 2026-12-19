@@ -13,6 +13,7 @@ from urllib.parse import urljoin, urlparse
 from bs4 import BeautifulSoup, Tag
 
 from .extract import NESTED_BLOCK_TAGS
+from .patch_dsl import match_patches, run_inject_patches
 from .paths import WEB_DIR
 
 
@@ -88,7 +89,8 @@ def cmd_inject(args: argparse.Namespace) -> None:
             meta.decompose()
 
     # Remove frozen uncloseable cookie-consent overlays (scripts are disabled in snapshots)
-    if not getattr(args, "keep_popups", False):
+    keep_popups = getattr(args, "keep_popups", False)
+    if not keep_popups:
         cookie_selectors = [
             "#onetrust-consent-sdk",
             "#onetrust-banner-sdk",
@@ -103,6 +105,19 @@ def cmd_inject(args: argparse.Namespace) -> None:
         for sel in cookie_selectors:
             for banner in soup.select(sel):
                 banner.decompose()
+
+    # Apply URL-matched .wpatch inject rules & collect site-specific extra CSS
+    extra_css = ""
+    if not getattr(args, "no_site_patch", False) and source_url:
+        matched_patches = match_patches(
+            source_url,
+            patches_dir=getattr(args, "patches_dir", None),
+            extra_files=getattr(args, "patch", None),
+        )
+        if matched_patches:
+            extra_css, _ = run_inject_patches(
+                soup, source_url, matched_patches, keep_popups=keep_popups
+            )
 
     # Ensure external links across the whole page open in a new tab (preserving #anchors)
     for a in soup.find_all("a", href=True):
@@ -185,7 +200,10 @@ def cmd_inject(args: argparse.Namespace) -> None:
         if soup.html:
             soup.html.insert(0, head)
     style_tag = soup.new_tag("style", id="bilingual-reader-style")
-    style_tag.string = _load_reader_asset("bilingual.css")
+    reader_css = _load_reader_asset("bilingual.css")
+    if extra_css:
+        reader_css = f"{reader_css}\n\n/* === Site Patch CSS === */\n{extra_css}"
+    style_tag.string = reader_css
     head.append(style_tag)
 
     body = soup.body

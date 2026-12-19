@@ -10,6 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .patch_dsl import match_patches
 from .paths import PROJECT_ROOT, WRAPPER_JS
 
 
@@ -42,6 +43,22 @@ def cmd_capture(args: argparse.Namespace) -> None:
     out_path = Path(args.output).resolve()
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
+    wait_delay = args.wait_delay
+    if not getattr(args, "no_site_patch", False):
+        matched = match_patches(
+            args.url,
+            patches_dir=getattr(args, "patches_dir", None),
+            extra_files=getattr(args, "patch", None),
+        )
+        patch_delays = [p.wait_delay for p in matched if p.wait_delay is not None]
+        if patch_delays and not wait_delay:
+            wait_delay = max(patch_delays)
+            names = ", ".join(p.name for p in matched)
+            print(
+                f"[wpatch] Using capture wait-delay={wait_delay}ms from patch(es): {names}",
+                file=sys.stderr,
+            )
+
     browser_args = ["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"]
     if args.extra_browser_arg:
         browser_args.extend(args.extra_browser_arg)
@@ -70,8 +87,8 @@ def cmd_capture(args: argparse.Namespace) -> None:
         f"--remove-frames={'false' if args.keep_frames else 'true'}",
         "--errors-traces-disabled=false",
     ]
-    if args.wait_delay:
-        cmd.append(f"--browser-wait-delay={args.wait_delay}")
+    if wait_delay:
+        cmd.append(f"--browser-wait-delay={wait_delay}")
     if args.cookies_file:
         cmd.append(f"--browser-cookies-file={args.cookies_file}")
     if args.user_agent:

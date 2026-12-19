@@ -16,6 +16,12 @@ from .context import (
     load_custom_glossary,
     merge_translation_context,
 )
+from .patch_dsl import (
+    ExtractPatchContext,
+    is_pure_formula_block,
+    match_patches,
+    run_extract_patches,
+)
 
 # Candidate selectors for main content, in priority order (more specific first)
 CONTENT_SELECTORS = [
@@ -162,14 +168,22 @@ def is_chrome_node(tag: Tag) -> bool:
     role = tag.get("role", "")
     if role in {"navigation", "banner", "complementary", "contentinfo", "search"}:
         return True
-    if CHROME_PATTERNS.search(f"{cls} {tid}"):
+    # Content headings (h1-h6) derive their id from article section titles
+    # (e.g. id="Formal_definition_and_related_complexity_classes"), so only check
+    # classes on headings, never their slugified id.
+    haystack = cls if tag.name in {"h1", "h2", "h3", "h4", "h5", "h6"} else f"{cls} {tid}"
+    if CHROME_PATTERNS.search(haystack):
         return True
     return False
 
 
-def has_skipped_ancestor(tag: Tag, stop_at: Tag | None = None) -> bool:
+def has_skipped_ancestor(
+    tag: Tag, stop_at: Tag | None = None, extra_skip_ids: set[int] | None = None
+) -> bool:
     cur = tag.parent
     while isinstance(cur, Tag) and cur is not stop_at:
+        if extra_skip_ids and id(cur) in extra_skip_ids:
+            return True
         if cur.name in SKIP_ANCESTOR_TAGS:
             # Allow article > header only for h1 handled separately
             return True
@@ -191,7 +205,9 @@ def visible_prose_len(tag: Tag) -> int:
 
 
 def detect_main_containers(
-    soup: BeautifulSoup, explicit_selector: str | None
+    soup: BeautifulSoup,
+    explicit_selector: str | None,
+    patch_selector: str | None = None,
 ) -> tuple[list[Tag], str]:
     if explicit_selector:
         found = soup.select(explicit_selector)
@@ -199,7 +215,12 @@ def detect_main_containers(
             raise SystemExit(f"[extract] Selector matched nothing: {explicit_selector}")
         return found, explicit_selector
 
-    # Multi-container Q&A sites (Stack Exchange / Stack Overflow / MathOverflow)
+    if patch_selector:
+        found = soup.select(patch_selector)
+        if found:
+            return found, patch_selector
+
+    # Multi-container Q&A fallback (Stack Exchange snapshots without canonical URL)
     if soup.select_one("#question .s-prose"):
         se_nodes = soup.select("#question-header h1, #question .s-prose, #answers .answer .s-prose")
         if se_nodes:
@@ -281,12 +302,28 @@ def is_opaque_inline(node: Tag) -> bool:
     return False
 
 
+def _clone_without_ids(node: Tag) -> str:
+    """Clone an inline element and strip all `id` attributes so restored copies never collide."""
+    frag = BeautifulSoup(f"<div>{node}</div>", "lxml")
+    wrapper = frag.find("div")
+    clone = wrapper.find(recursive=False) if wrapper else None
+    if clone is None:
+        return str(node)
+    for el in [clone, *clone.find_all(True)]:
+        if el.has_attr("id"):
+            del el["id"]
+    return str(clone)
+
+
 def serialize_inline_for_translation(
     nodes: list[Any],
+    *,
+    opaque_ids: set[int] | None = None,
+    unwrap_ids: set[int] | None = None,
 ) -> tuple[str, dict[str, str], list[dict[str, Any]]]:
     """
     Produce compact, LLM-friendly inline HTML while preserving:
-      - opaque inline elements (KaTeX, SVG, MathML, images, long code) as [[KEEP_i]]
+      - opaque inline elements (KaTeX, SVG, MathML, images, long code, patch `inline: keep`) as [[KEEP_i]]
       - links as <a data-l="j">text</a> with original attrs stored in links[j]
       - simple semantic tags (em, strong, b, i, code, sup, sub, kbd, mark, abbr, del, ins)
     """
@@ -304,6 +341,11 @@ def serialize_inline_for_translation(
         if node.name in {"script", "style", "noscript"}:
             return ""
 
+        if opaque_ids and id(node) in opaque_ids:
+            token = f"[[KEEP_{len(preserved)}]]"
+            preserved[token] = _clone_without_ids(node)
+            return token
+
         if is_opaque_inline(node):
             token = f"[[KEEP_{len(preserved)}]]"
             preserved[token] = str(node)
@@ -315,11 +357,8 @@ def serialize_inline_for_translation(
             or node.find("a", class_=lambda c: c and "footnote" in c)
             or (node.get("id", "").startswith("fnref"))
         ):
-            clone = BeautifulSoup(str(node), "lxml").find("sup")
-            if clone and clone.has_attr("id"):
-                del clone["id"]
             token = f"[[KEEP_{len(preserved)}]]"
-            preserved[token] = str(clone)
+            preserved[token] = _clone_without_ids(node)
             return token
 
         if node.name == "a" and (
@@ -327,10 +366,13 @@ def serialize_inline_for_translation(
             or node.get("role") == "doc-backlink"
         ):
             token = f"[[KEEP_{len(preserved)}]]"
-            preserved[token] = str(node)
+            preserved[token] = _clone_without_ids(node)
             return token
 
         inner = "".join(walk(child) for child in node.children)
+
+        if unwrap_ids and id(node) in unwrap_ids:
+            return inner
 
         if node.name == "a":
             idx = len(links)
@@ -391,8 +433,19 @@ def is_meaningful_text(text: str) -> bool:
     return True
 
 
+def _collect_selector_node_ids(soup: BeautifulSoup, selectors: list[str]) -> set[int]:
+    ids: set[int] = set()
+    for sel in selectors:
+        for node in soup.select(sel):
+            ids.add(id(node))
+    return ids
+
+
 def collect_translatable_blocks(
-    soup: BeautifulSoup, main_containers: list[Tag], include_h1: bool = True
+    soup: BeautifulSoup,
+    main_containers: list[Tag],
+    include_h1: bool = True,
+    patch_ctx: ExtractPatchContext | None = None,
 ) -> list[tuple[Tag, bool]]:
     """
     Returns list of (tag, inline_prefix_only) tuples in document order.
@@ -402,26 +455,44 @@ def collect_translatable_blocks(
     results: list[tuple[Tag, bool]] = []
     seen: set[int] = set()
 
+    skip_ids = _collect_selector_node_ids(soup, patch_ctx.skip_block_selectors) if patch_ctx else set()
+    extra_block_ids = (
+        _collect_selector_node_ids(soup, patch_ctx.extra_block_selectors) if patch_ctx else set()
+    )
+    skip_pure_formula = bool(patch_ctx and patch_ctx.skip_pure_formula)
+    heading_tags = {"h1", "h2", "h3", "h4", "h5", "h6"}
+
     has_direct_h1 = any(c.name == "h1" for c in main_containers)
     if include_h1 and not has_direct_h1 and main_containers:
         title_h1 = find_primary_title_h1(soup, main_containers[0])
-        if title_h1 is not None:
+        if title_h1 is not None and id(title_h1) not in skip_ids:
             txt = title_h1.get_text(" ", strip=True)
             if is_meaningful_text(txt):
                 results.append((title_h1, False))
                 seen.add(id(title_h1))
 
     for main_container in main_containers:
-        if main_container.name in BLOCK_TAGS:
-            if id(main_container) not in seen and is_meaningful_text(main_container.get_text(" ", strip=True)):
+        if main_container.name in BLOCK_TAGS or id(main_container) in extra_block_ids:
+            if (
+                id(main_container) not in seen
+                and id(main_container) not in skip_ids
+                and is_meaningful_text(main_container.get_text(" ", strip=True))
+            ):
                 results.append((main_container, False))
                 seen.add(id(main_container))
             continue
 
-        for el in main_container.find_all(list(BLOCK_TAGS)):
-            if id(el) in seen:
+        if extra_block_ids:
+            candidates = main_container.find_all(
+                lambda t: isinstance(t, Tag) and (t.name in BLOCK_TAGS or id(t) in extra_block_ids)
+            )
+        else:
+            candidates = main_container.find_all(list(BLOCK_TAGS))
+
+        for el in candidates:
+            if id(el) in seen or id(el) in skip_ids:
                 continue
-            if is_chrome_node(el) or has_skipped_ancestor(el, stop_at=main_container):
+            if is_chrome_node(el) or has_skipped_ancestor(el, stop_at=main_container, extra_skip_ids=skip_ids):
                 continue
 
             ancestor_claimed = False
@@ -437,8 +508,9 @@ def collect_translatable_blocks(
             if el.name == "blockquote":
                 if el.find(list(NESTED_BLOCK_TAGS)):
                     continue
-                txt = el.get_text(" ", strip=True)
-                if is_meaningful_text(txt):
+                inline_nodes = list(el.children)
+                txt = extract_clean_plain_text(inline_nodes)
+                if is_meaningful_text(txt) and not (skip_pure_formula and is_pure_formula_block(inline_nodes)):
                     results.append((el, False))
                     seen.add(id(el))
                 continue
@@ -454,13 +526,18 @@ def collect_translatable_blocks(
                             break
                         leading_nodes.append(c)
                     leading_text = extract_clean_plain_text(leading_nodes)
-                    if is_meaningful_text(leading_text):
+                    if is_meaningful_text(leading_text) and not (
+                        skip_pure_formula and is_pure_formula_block(leading_nodes)
+                    ):
                         results.append((el, True))
                         seen.add(id(el))
                     continue
 
-            txt = extract_clean_plain_text(list(el.children))
+            inline_nodes = list(el.children)
+            txt = extract_clean_plain_text(inline_nodes)
             if not is_meaningful_text(txt):
+                continue
+            if skip_pure_formula and el.name not in heading_tags and is_pure_formula_block(inline_nodes):
                 continue
 
             results.append((el, False))
@@ -477,10 +554,25 @@ def cmd_extract(args: argparse.Namespace) -> None:
     source_url = detect_source_url(soup, fallback=args.source_url or "")
     page_title = soup.title.get_text(" ", strip=True) if soup.title else ""
 
-    main_containers, matched_selector = detect_main_containers(soup, args.selector)
-    selected = collect_translatable_blocks(
-        soup, main_containers, include_h1=not args.no_title
+    if not getattr(args, "no_site_patch", False) and source_url:
+        matched_patches = match_patches(
+            source_url,
+            patches_dir=getattr(args, "patches_dir", None),
+            extra_files=getattr(args, "patch", None),
+        )
+        patch_ctx = run_extract_patches(soup, source_url, matched_patches)
+    else:
+        patch_ctx = ExtractPatchContext()
+
+    main_containers, matched_selector = detect_main_containers(
+        soup, args.selector, patch_selector=patch_ctx.content_selector
     )
+    selected = collect_translatable_blocks(
+        soup, main_containers, include_h1=not args.no_title, patch_ctx=patch_ctx
+    )
+
+    opaque_ids = _collect_selector_node_ids(soup, patch_ctx.opaque_inline_selectors)
+    unwrap_ids = _collect_selector_node_ids(soup, patch_ctx.unwrap_inline_selectors)
 
     blocks_data: list[dict[str, Any]] = []
     for idx, (tag, prefix_only) in enumerate(selected, start=1):
@@ -496,7 +588,9 @@ def cmd_extract(args: argparse.Namespace) -> None:
         else:
             inline_nodes = list(tag.children)
 
-        source_html, preserved, links = serialize_inline_for_translation(inline_nodes)
+        source_html, preserved, links = serialize_inline_for_translation(
+            inline_nodes, opaque_ids=opaque_ids, unwrap_ids=unwrap_ids
+        )
         source_text = extract_clean_plain_text(inline_nodes)
 
         in_blockquote = any(
@@ -532,6 +626,7 @@ def cmd_extract(args: argparse.Namespace) -> None:
         "source_url": source_url,
         "page_title": page_title,
         "container_selector": matched_selector,
+        "site_patches": patch_ctx.patch_names,
         "block_count": len(blocks_data),
         "total_chars": total_chars,
         "translation_context": context,

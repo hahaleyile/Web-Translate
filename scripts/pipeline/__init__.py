@@ -19,6 +19,18 @@ from .extract import (
     serialize_inline_for_translation,
 )
 from .inject import cmd_inject, restore_translation_html
+from .patch_dsl import (
+    ExtractPatchContext,
+    PatchSyntaxError,
+    SitePatch,
+    cmd_patches,
+    is_pure_formula_block,
+    load_patches,
+    load_wpatch_file,
+    match_patches,
+    parse_wpatch,
+    register_transform,
+)
 from .publish import cmd_publish, slugify
 from .translate import (
     build_batch_system_prompt,
@@ -30,6 +42,9 @@ from .translate import (
 from .verify import cmd_verify
 
 __all__ = [
+    "ExtractPatchContext",
+    "PatchSyntaxError",
+    "SitePatch",
     "build_batch_system_prompt",
     "build_batch_user_payload",
     "build_document_plain_text",
@@ -39,6 +54,7 @@ __all__ = [
     "cmd_capture",
     "cmd_extract",
     "cmd_inject",
+    "cmd_patches",
     "cmd_plan_context",
     "cmd_publish",
     "cmd_translate_api",
@@ -49,8 +65,14 @@ __all__ = [
     "detect_main_containers",
     "detect_source_url",
     "find_chrome_executable",
+    "is_pure_formula_block",
     "load_custom_glossary",
+    "load_patches",
+    "load_wpatch_file",
+    "match_patches",
     "merge_translation_context",
+    "parse_wpatch",
+    "register_transform",
     "restore_translation_html",
     "run_audit",
     "sample_text_for_planning",

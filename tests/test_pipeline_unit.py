@@ -17,13 +17,19 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import build_site  # noqa: E402
 from pipeline import (  # noqa: E402
+    PatchSyntaxError,
     build_batch_system_prompt,
     build_batch_user_payload,
     cmd_extract,
     cmd_inject,
+    cmd_patches,
     cmd_publish,
     cmd_translate_api,
+    is_pure_formula_block,
+    load_patches,
+    match_patches,
     merge_translation_context,
+    parse_wpatch,
     run_audit,
     slugify,
 )
@@ -294,12 +300,268 @@ class TestPipelineStages(unittest.TestCase):
                 )
             )
             data = json.loads(out_json.read_text(encoding="utf-8"))
-            self.assertEqual(data["container_selector"], "stackexchange-qa")
+            self.assertEqual(data["site_patches"], ["stackexchange"])
+            self.assertEqual(
+                data["container_selector"],
+                "#question-header h1, #question .s-prose, #answers .answer .s-prose",
+            )
             self.assertEqual(data["block_count"], 3)
+
+            # Fallback DOM detection when --no-site-patch disables URL patches
+            out_raw = tmp_path / "se_raw.json"
+            cmd_extract(
+                argparse.Namespace(
+                    input=str(snap),
+                    output=str(out_raw),
+                    marked_html=None,
+                    selector=None,
+                    source_url="https://proofassistants.stackexchange.com/q/1",
+                    glossary=None,
+                    no_title=False,
+                    no_site_patch=True,
+                )
+            )
+            raw_data = json.loads(out_raw.read_text(encoding="utf-8"))
+            self.assertEqual(raw_data["site_patches"], [])
+            self.assertEqual(raw_data["container_selector"], "stackexchange-qa")
+            self.assertEqual(raw_data["block_count"], 3)
 
     def test_slugify(self) -> None:
         self.assertEqual(slugify("Deep & Shallow Embedding?!"), "deep-shallow-embedding")
         self.assertEqual(slugify("!!!"), "article")
+
+
+SAMPLE_WIKIPEDIA_HTML = """<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>NP-completeness - Wikipedia</title>
+  <link rel="canonical" href="https://en.wikipedia.org/wiki/NP-completeness">
+</head>
+<body>
+  <div id="siteNotice"><div id="centralNotice">Donate to Wikipedia!</div></div>
+  <dialog class="frb-dialog">Fundraising modal</dialog>
+  <main id="content">
+    <header><h1 id="firstHeading">NP-completeness</h1></header>
+    <div id="mw-content-text">
+      <div class="mw-parser-output">
+        <div role="note" class="hatnote">Main article: <a href="/wiki/List">List of NP-complete problems</a></div>
+        <p>A decision problem <span class="mwe-math-mathml-a11y" style="display:none"><math style="display:none"><mi>C</mi></math></span><mjx-container><mjx-lazy></mjx-lazy></mjx-container> is NP-complete.<sup class="mw-ref reference" id="cite_ref-1"><a href="#cite_note-1">[1]</a></sup></p>
+        <p>Legacy formula: <span class="mwe-math-element"><span class="mwe-math-mathml-a11y" style="display:none"><math><mi>X</mi></math></span><img class="mwe-math-fallback-image-inline" src="data:image/svg+xml;base64,PHN2Zz4=" alt="X"></span> stays SVG.</p>
+        <div class="mw-heading"><h2 id="Formal_definition_and_related_complexity_classes">Formal definition and related complexity classes</h2><span class="mw-editsection">[edit]</span></div>
+        <dl><dd>∀<i>x</i> ¬¬φ(<i>x</i>) → ¬¬∀<i>x</i> φ(<i>x</i>)</dd></dl>
+        <ul><li>(φ ∨ θ)<sup>N</sup> is ¬(¬φ<sup>N</sup> ∧ ¬θ<sup>N</sup>)</li></ul>
+        <table>
+          <tr><th>Expression</th><th>Interpretation</th></tr>
+          <tr>
+            <td><span class="mwe-math-mathml-a11y" style="display:none"><math><mi>H</mi></math></span><mjx-container><mjx-lazy></mjx-lazy></mjx-container></td>
+            <td>Initial head position in <span class="mwe-math-mathml-a11y" style="display:none"><math><mi>M</mi></math></span><mjx-container><mjx-lazy></mjx-lazy></mjx-container>.</td>
+          </tr>
+        </table>
+        <ol class="references">
+          <li id="cite_note-1"><span class="mw-cite-backlink" id="bl1"><a href="#cite_ref-1" rel="mw:referencedBy">↑</a></span> <cite class="citation book">Garey, M. (1979). <i>Computers and Intractability</i>.<span class="cs1-maint sf-hidden">CS1 maint: hidden warning</span></cite></li>
+        </ol>
+        <div class="navbox"><table><tr><td><a href="/wiki/P">Complexity classes navbox entry</a></td></tr></table></div>
+      </div>
+    </div>
+    <div id="catlinks"><ul><li><a href="/wiki/Category:Complexity">Complexity theory</a></li></ul></div>
+  </main>
+</body>
+</html>
+"""
+
+
+class TestPatchDSL(unittest.TestCase):
+    def test_builtin_wpatch_files_load_and_match_urls(self) -> None:
+        patches = load_patches()
+        names = {p.name for p in patches}
+        self.assertIn("wikipedia", names)
+        self.assertIn("stackexchange", names)
+
+        wiki_matches = match_patches("https://en.wikipedia.org/wiki/Cook%E2%80%93Levin_theorem", patches)
+        self.assertEqual([p.name for p in wiki_matches], ["wikipedia"])
+        self.assertEqual(wiki_matches[0].wait_delay, 2500)
+        self.assertTrue(wiki_matches[0].skip_pure_formula)
+
+        wiki_mobile = match_patches("https://zh.m.wikipedia.org/wiki/NP%E5%AE%8C%E5%85%A8", patches)
+        self.assertEqual([p.name for p in wiki_mobile], ["wikipedia"])
+
+        se_matches = match_patches("https://mathoverflow.net/questions/12345", patches)
+        self.assertEqual([p.name for p in se_matches], ["stackexchange"])
+
+        self.assertEqual(match_patches("https://example.com/blog/post", patches), [])
+
+    def test_wpatch_parser_actions_glob_and_inject_css(self) -> None:
+        dsl = """
+        /* Sample custom site patch */
+        @site demo-site {
+          match: "https://*.example.org/docs/*";
+          wait-delay: 1800ms;
+          skip-pure-formula: false;
+        }
+        #main-title, .doc-body { extract: main; }
+        .collapse { class-add: show open; class-remove: hidden; }
+        img[loading="lazy"] { attr-remove: loading; attr-set: decoding "sync"; }
+        span.hidden-math { style-remove: display visibility; dom: unwrap; }
+        @phase inject { .popup { dom: remove; } }
+        @inject-css {
+          /* keep curly braces inside string safe */
+          .doc-body .bi-trans-text::after { content: "}"; }
+          @media (max-width: 600px) { .doc-body { padding: 0; } }
+        }
+        """
+        patch = parse_wpatch(dsl, source="demo.wpatch")
+        self.assertEqual(patch.name, "demo-site")
+        self.assertTrue(patch.matches("https://docs.example.org/docs/intro"))
+        self.assertFalse(patch.matches("https://example.com/docs/intro"))
+        self.assertEqual(patch.wait_delay, 1800)
+        self.assertEqual(patch.content_selector, "#main-title, .doc-body")
+        self.assertIn('@media (max-width: 600px)', patch.inject_css)
+        self.assertIn('content: "}"', patch.inject_css)
+
+        # Verify DOM actions execute cleanly on a sample document
+        from bs4 import BeautifulSoup
+        from pipeline.patch_dsl import run_extract_patches, run_inject_patches
+
+        soup = BeautifulSoup(
+            '<div class="collapse hidden"></div>'
+            '<img loading="lazy" src="a.png">'
+            '<span class="hidden-math" style="display:none; color:red"><em>x</em></span>'
+            '<div class="popup">Subscribe</div>',
+            "lxml",
+        )
+        run_extract_patches(soup, "https://docs.example.org/docs/intro", [patch])
+        div = soup.find("div", class_="collapse")
+        self.assertIn("show", div["class"])
+        self.assertIn("open", div["class"])
+        self.assertNotIn("hidden", div["class"])
+        img = soup.find("img")
+        self.assertFalse(img.has_attr("loading"))
+        self.assertEqual(img["decoding"], "sync")
+        self.assertIsNone(soup.find("span", class_="hidden-math"))
+        self.assertIsNotNone(soup.find("em"))
+        # Inject phase removes .popup
+        css, _ = run_inject_patches(soup, "https://docs.example.org/docs/intro", [patch])
+        self.assertIsNone(soup.find("div", class_="popup"))
+        self.assertIn(".doc-body", css)
+
+    def test_wpatch_parser_rejects_invalid_syntax(self) -> None:
+        bad_cases = [
+            "p { dom: remove; }",  # Missing @site
+            "@site empty { wait-delay: 100ms; }",  # Missing match:
+            "@site bad { match: /x/; } :has(:has(a)) { dom: remove; }",  # Invalid nested :has()
+            "@site bad { match: /x/; unknown-prop: 1; }",  # Unknown @site property
+            "@site bad { match: /x/; } p { bogus: 1; }",  # Unknown declaration
+            "@site bad { match: /x/; } @phase inject { p { extract: skip; } }",  # extract in inject phase
+            "@site bad { match: /[unclosed/; }",  # Invalid regex
+        ]
+        for snippet in bad_cases:
+            with self.assertRaises(PatchSyntaxError, msg=f"Should fail: {snippet}"):
+                parse_wpatch(snippet, source="bad.wpatch")
+
+    def test_wikipedia_wpatch_end_to_end_extract_and_inject(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            snap = tmp_path / "wiki.html"
+            snap.write_text(SAMPLE_WIKIPEDIA_HTML, encoding="utf-8")
+            blocks_json = tmp_path / "blocks.json"
+            marked_html = tmp_path / "marked.html"
+
+            cmd_extract(
+                argparse.Namespace(
+                    input=str(snap),
+                    output=str(blocks_json),
+                    marked_html=str(marked_html),
+                    selector=None,
+                    source_url=None,
+                    glossary=None,
+                    no_title=False,
+                )
+            )
+            data = json.loads(blocks_json.read_text(encoding="utf-8"))
+            marked_text = marked_html.read_text(encoding="utf-8")
+
+            self.assertEqual(data["site_patches"], ["wikipedia"])
+            self.assertEqual(data["container_selector"], "#firstHeading, #mw-content-text .mw-parser-output")
+
+            # Fundraising banners, hidden CS1 warnings, and mjx-lazy stubs removed
+            self.assertNotIn("centralNotice", marked_text)
+            self.assertNotIn("frb-dialog", marked_text)
+            self.assertNotIn("CS1 maint", marked_text)
+            self.assertNotIn("mjx-lazy", marked_text)
+            self.assertNotIn("mwe-math-mathml-a11y", marked_text)
+
+            # Native <math> restored for Parsoid/MathJax and legacy fallback SVG preserved
+            self.assertIn("<math><mi>C</mi></math>", marked_text)
+            self.assertIn("mwe-math-fallback-image-inline", marked_text)
+
+            texts = [b["source_text"] for b in data["blocks"]]
+            htmls = [b["source_html"] for b in data["blocks"]]
+
+            # Title, hatnote, and heading with `_related_` in id are all extracted
+            self.assertIn("NP-completeness", texts)
+            self.assertTrue(any("Main article:" in t for t in texts))
+            self.assertIn("Formal definition and related complexity classes", texts)
+
+            # Pure-formula dd & td skipped; formula-with-prose li & td kept
+            self.assertFalse(any("∀" in t and "¬¬φ" in t for t in texts))
+            self.assertTrue(any("(φ ∨ θ)" in t and "is" in t for t in texts))
+            self.assertTrue(any("Initial head position" in t for t in texts))
+
+            # Navbox & catlinks excluded from extracted blocks (navbox visually kept)
+            self.assertFalse(any("Complexity classes navbox entry" in t for t in texts))
+            self.assertFalse(any("Complexity theory" in t for t in texts))
+            self.assertIn("Complexity classes navbox entry", marked_text)
+
+            # sup.reference and .mw-cite-backlink frozen as [[KEEP_N]]; cite.citation unwrapped
+            p_block = next(b for b in data["blocks"] if "A decision problem" in b["source_text"])
+            self.assertIn("[[KEEP_0]]", p_block["source_html"])
+            self.assertIn("[[KEEP_1]]", p_block["source_html"])
+            ref_block = next(b for b in data["blocks"] if "Computers and Intractability" in b["source_text"])
+            self.assertNotIn("<cite>", ref_block["source_html"])
+            self.assertIn("[[KEEP_0]]", ref_block["source_html"])
+            self.assertIn("mw-cite-backlink", ref_block["preserved_inline"]["[[KEEP_0]]"])
+            self.assertNotIn('id="bl1"', ref_block["preserved_inline"]["[[KEEP_0]]"])
+
+            # Inject stage appends Wikipedia @inject-css
+            for blk in data["blocks"]:
+                blk["translation_html"] = blk["source_html"]
+            trans_json = tmp_path / "translated.json"
+            trans_json.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            out_html = tmp_path / "bilingual.html"
+            cmd_inject(
+                argparse.Namespace(
+                    marked_html=str(marked_html),
+                    translations=str(trans_json),
+                    output=str(out_html),
+                    lang="zh-CN",
+                    source_url=None,
+                    keep_popups=False,
+                )
+            )
+            final_html = out_html.read_text(encoding="utf-8")
+            self.assertIn(".mw-parser-output .bi-trans-text cite", final_html)
+            self.assertIn("Site Patch CSS", final_html)
+
+    def test_pure_formula_detector(self) -> None:
+        from bs4 import BeautifulSoup
+
+        pure = BeautifulSoup("<dd>∀<i>x</i> ¬¬φ(<i>x</i>) → ¬¬∀<i>x</i> φ(<i>x</i>)</dd>", "lxml").find("dd")
+        self.assertTrue(is_pure_formula_block(list(pure.children)))
+
+        prose = BeautifulSoup("<li>(φ ∨ θ)<sup>N</sup> is ¬(¬φ<sup>N</sup> ∧ ¬θ<sup>N</sup>)</li>", "lxml").find("li")
+        self.assertFalse(is_pure_formula_block(list(prose.children)))
+
+    def test_cmd_patches_cli_output(self) -> None:
+        import contextlib
+        import io
+
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            cmd_patches(argparse.Namespace(url="https://en.wikipedia.org/wiki/SAT", patches_dir=None, patch=None))
+        out = json.loads(buf.getvalue())
+        self.assertEqual(out["count"], 1)
+        self.assertEqual(out["patches"][0]["name"], "wikipedia")
 
 
 if __name__ == "__main__":
