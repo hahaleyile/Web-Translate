@@ -1,0 +1,47 @@
+name: 网页双语翻译请求
+description: 提交一个希望归档并双语翻译的网页，将自动进入待翻译队列（to-translate）
+title: "[翻译] "
+labels: ["to-translate"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提交后该 Issue 会自动带上 `to-translate` 标签进入翻译队列；定期运行的 Antigravity Automation 会读取并生成双语归档 PR。
+
+  - type: input
+    id: url
+    attributes:
+      label: 网页 URL
+      description: 完整网页地址（支持 http/https，会自动去除 utm_* 等追踪参数并查重）
+      placeholder: "https://example.com/blog/article"
+    validations:
+      required: true
+
+  - type: input
+    id: tags
+    attributes:
+      label: 期望标签
+      description: 可选，多个标签用英文逗号分隔，支持层级路径（如 PLT/类型论, 证明助手）
+      placeholder: "PLT/类型论, 形式化验证"
+    validations:
+      required: false
+
+  - type: textarea
+    id: glossary
+    attributes:
+      label: 术语提示
+      description: 可选，指定希望统一锁定的专有名词译法（每行一条，例如 `deep embedding -> 深层嵌入`）
+      placeholder: |
+        deep embedding -> 深层嵌入
+        shallow embedding -> 浅层嵌入
+    validations:
+      required: false
+
+  - type: textarea
+    id: note
+    attributes:
+      label: 备注
+      description: 可选，补充背景说明、需要重点保留的区域或特殊排版提示
+      placeholder: "这篇论文博客里的代码示例和推导公式需要保持完整"
+    validations:
+      required: false

@@ -37,7 +37,8 @@ this skill: `../../../scripts/` and `../../../web/`):
   Node 22).
 - [bilingual_web.py](../../../scripts/bilingual_web.py) + `scripts/pipeline/` —
   Modular CLI with subcommands `capture`, `extract`, `plan-context`,
-  `translate-api`, `audit`, `inject`, `verify`, `publish`, and `patches`.
+  `translate-api`, `audit`, `inject`, `verify`, `publish`, `patches`,
+  `check-pages`, and `queue`.
 - `patches/*.wpatch` — CSS-like site-patch DSL rules matched automatically by
   source URL (built-in `wikipedia.wpatch` and `stackexchange.wpatch`).
 - [build_site.py](../../../scripts/build_site.py) — Static library builder
@@ -187,3 +188,33 @@ with `view_file` and verify `external_* == 0`, `blank_placeholder_images == 0`,
 3. Also provide the standalone local HTML artifact in `<Artifact Directory Path>`
    (registered with `write_to_file` + `ArtifactMetadata: { UserFacing: true, RequestFeedback: false }`)
    if the user wants instant side-pane browsing before Pages finishes deploying.
+
+## Unattended Queue / PR Mode (Antigravity Automations)
+
+When running as a scheduled automation against the GitHub Issues queue
+(see `docs/automation-setup.md`):
+
+1. Fetch open `to-translate` issues and plan a deduplicated FIFO batch:
+   ```bash
+   gh issue list -R hahaleyile/Web-Translate --label to-translate --state open \
+     --limit 50 --json number,title,body,url > "$WORK/issues.json"
+   python3 "$REPO/scripts/bilingual_web.py" queue \
+     --issues-json "$WORK/issues.json" --pages-dir "$REPO/pages" --limit 3
+   ```
+2. Close already-archived duplicates (commenting their live Pages URL and
+   swapping `to-translate` -> `published`) and mark unparseable issues
+   `needs-manual`.
+3. For each pending issue `#N`, branch off `origin/main` as
+   `translate/issue-<N>-<short-slug>`, run Steps 1–6 (passing any user
+   `glossary_hint` / `tags`), verify locally with
+   `bilingual_web.py check-pages --pages-dir "$REPO/pages" --slugs <slug> --strict`
+   and `build_site.py`, then commit only `pages/<slug>/`, push the branch, open
+   a PR with `--label auto-merge` and `Closes #<N>` in the body, and swap the
+   issue label `to-translate` -> `in-review`.
+4. GitHub Actions (`PR Quality Gate`) automatically merges high-confidence PRs
+   (0 errors, 0 warnings) and deploys Pages via `workflow_run`, while labeling
+   PRs with soft warnings (unseen domain without `.wpatch`, `> 3 MB`, or code
+   edits) as `needs-review` for human review.
+5. On unrecoverable capture/extraction failures (paywall, login wall, anti-bot),
+   do not push low-quality pages; comment diagnostic details on `#N`, swap
+   `to-translate` -> `needs-manual`, and move on to the next issue.

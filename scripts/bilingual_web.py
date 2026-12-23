@@ -12,6 +12,9 @@ Subcommands:
   inject         Inject Immersive-Translate-style bilingual HTML + floating reader controls.
   verify         Verify translation coverage, offline self-containment, audit, and rendering.
   publish        Archive a bilingual HTML page + meta.json into a Web-Translate repo.
+  patches        List/validate .wpatch site patches or test URL matching.
+  check-pages    PR quality gate validating offline pages, metadata, dedup, and auto-merge eligibility.
+  queue          Parse GitHub Issue queue JSON and deduplicate against archived pages.
 """
 
 from __future__ import annotations
@@ -27,11 +30,13 @@ if _SCRIPT_DIR not in sys.path:
 from pipeline import (  # noqa: E402
     cmd_audit,
     cmd_capture,
+    cmd_check_pages,
     cmd_extract,
     cmd_inject,
     cmd_patches,
     cmd_plan_context,
     cmd_publish,
+    cmd_queue,
     cmd_translate_api,
     cmd_verify,
 )
@@ -176,6 +181,33 @@ def build_parser() -> argparse.ArgumentParser:
     p_pat.add_argument("--patches-dir", help="Override directory containing .wpatch files")
     p_pat.add_argument("--patch", action="append", help="Extra .wpatch file to include (repeatable)")
     p_pat.set_defaults(func=cmd_patches)
+
+    p_chk = sub.add_parser(
+        "check-pages",
+        help="Validate archived pages for PR quality gate and tiered auto-merge eligibility",
+    )
+    p_chk.add_argument("--pages-dir", default="pages", help="Pages directory (default: pages)")
+    p_chk.add_argument("--slugs", help="Comma-separated page slugs to validate (default: all pages)")
+    p_chk.add_argument("--changed-from", help="Git base ref (e.g. origin/main) to inspect only changed pages/files")
+    p_chk.add_argument("--changed-files", help="Comma-separated list of changed repo-relative paths")
+    p_chk.add_argument("--patches-dir", help="Override directory containing .wpatch files")
+    p_chk.add_argument("--warn-size-kb", type=float, default=3072.0, help="Size warning threshold in KB (default: 3072)")
+    p_chk.add_argument("--max-size-kb", type=float, default=10240.0, help="Hard max size threshold in KB (default: 10240)")
+    p_chk.add_argument("--markdown-out", help="Write GitHub-Flavored Markdown report to file")
+    p_chk.add_argument("--json-out", help="Write JSON report to file")
+    p_chk.add_argument("--strict", action="store_true", help="Exit with code 1 if any hard error is found")
+    p_chk.set_defaults(func=cmd_check_pages)
+
+    p_q = sub.add_parser(
+        "queue",
+        help="Parse GitHub Issue queue JSON and deduplicate against archived pages",
+    )
+    p_q.add_argument("--pages-dir", default="pages", help="Pages directory (default: pages)")
+    p_q.add_argument("--check-url", help="Check if a single URL is already archived")
+    p_q.add_argument("--from-issues-json", help="Path to gh issue list JSON file, or '-' for stdin")
+    p_q.add_argument("--limit", type=int, default=3, help="Max pending items to select per run (default: 3)")
+    p_q.add_argument("--pages-base-url", default="https://hahaleyile.github.io/Web-Translate", help="GitHub Pages base URL")
+    p_q.set_defaults(func=cmd_queue)
 
     return parser
 

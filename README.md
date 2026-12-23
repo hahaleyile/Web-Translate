@@ -17,7 +17,11 @@
    - **层级多标签（`父分类/子分类`）**：一篇文章可同时归属多个层级路径（如 `PL/类型论`、`工具/Agda`），书库左侧边栏自动渲染为可折叠的树形目录并按父节点聚合统计去重文章数，支持新建、前缀批量重命名与删除。
    - **个人备注与全文检索**：每篇文章支持写入阅读心得与关键摘录，卡片直接展示备注预览，搜索框同时检索标题、摘要、域名、收藏分类与个人备注。
    - **零登录离线存储 + JSON 迁移**：数据保存在浏览器 `localStorage`（书库首页与所有文章阅读页同源实时同步），支持一键 **导出 JSON** 与 **导入 JSON（智能合并 / 完全替换）**。
-6. **CI/CD 自动构建与发布**：每次向 `main` 推送新的 `pages/<slug>/{index.html,meta.json}`，GitHub Actions（[deploy-pages.yml](.github/workflows/deploy-pages.yml)）自动调用 `scripts/build_site.py` 重建书库首页、为所有历史与新增页面注入内嵌收藏条并部署到 GitHub Pages。
+6. **CI/CD 自动构建与发布**：每次向 `main` 推送或通过 PR 合并新的 `pages/<slug>/{index.html,meta.json}`，GitHub Actions（[deploy-pages.yml](.github/workflows/deploy-pages.yml)）自动调用 `scripts/build_site.py` 重建书库首页、为所有历史与新增页面注入内嵌收藏条并部署到 GitHub Pages。
+7. **自动化翻译队列、Violentmonkey 一键投递与 PR 分级门禁**：
+   - **一键投递脚本（[`userscript/web-translate-queue.user.js`](userscript/web-translate-queue.user.js)）**：在任意网页按 `Alt+Shift+T` 或点击菜单静默投递至 GitHub Issues（自动打标 `to-translate`，带书库/队列双查重与免 Token 预填表单兜底）。
+   - **PR 质量门禁与分级自动合并（[pr-check.yml](.github/workflows/pr-check.yml)）**：每个归档 PR 自动运行单元测试、`check-pages` 离线自包含与去重质检、`build_site.py` 全站构建验证，并发表固定格式质检报告；高置信度页面（0 错误 0 告警且为已知域名或命中 `.wpatch`）自动 Squash 合并并触发 Pages 部署，新域名/大文件/代码改动则自动打 `needs-review` 标签保留人工审核。
+   - 详细配置与 Antigravity `/automation` 定时巡检 Prompt 见 [docs/automation-setup.md](docs/automation-setup.md)。
 
 ## 目录结构
 
@@ -25,7 +29,15 @@
 Web-Translate/
 ├── .agents/skills/bilingual-webpage/
 │   └── SKILL.md                        # Antigravity 工作区 Skill（自动发现与版本管理）
-├── .github/workflows/deploy-pages.yml  # GitHub Pages CI/CD（自动运行单元测试并构建发布）
+├── .github/
+│   ├── ISSUE_TEMPLATE/translate.yml    # GitHub Issue 表单模板（自动带 to-translate 标签）
+│   └── workflows/
+│       ├── pr-check.yml                # PR 质量门禁、质检评论报告与分级自动合并
+│       └── deploy-pages.yml            # GitHub Pages CI/CD（push 与自动合并后自动部署）
+├── docs/
+│   └── automation-setup.md             # 看板、Violentmonkey 与 /automation 定时巡检配置指南
+├── userscript/
+│   └── web-translate-queue.user.js     # Violentmonkey 浏览器一键投递翻译队列脚本
 ├── patches/                            # 类 CSS 站点补丁 DSL 规则目录（按 URL 自动匹配）
 │   ├── wikipedia.wpatch                # Wikipedia：筹款弹窗、惰性 MathML、导航盒、引用与文献正体
 │   └── stackexchange.wpatch            # Stack Exchange / Stack Overflow / MathOverflow 多容器问答
@@ -44,14 +56,14 @@ Web-Translate/
 │       ├── bilingual.css / bilingual.js
 │       └── bookmark.css / bookmark.js / panel.html
 ├── scripts/
-│   ├── bilingual_web.py                # 统一 CLI 入口（9 个子命令）
+│   ├── bilingual_web.py                # 统一 CLI 入口（11 个子命令）
 │   ├── build_site.py                   # 静态书库构建器（读取 web/ 模板与静态资源）
 │   ├── single-file-wrapper.mjs         # single-file-cli Node 22+ 封装
 │   └── pipeline/                       # 按阶段拆分的纯 Python 流水线模块
 │       ├── capture.py / extract.py / patch_dsl.py / context.py
-│       └── translate.py / audit.py / inject.py / verify.py / publish.py
+│       └── translate.py / audit.py / inject.py / verify.py / publish.py / queue_check.py
 ├── tests/
-│   ├── test_pipeline_unit.py           # 流水线、.wpatch DSL 与站点构建单元测试
+│   ├── test_pipeline_unit.py           # 流水线、.wpatch DSL、质检队列与站点构建单元测试
 │   └── test_bookmarks_e2e.py           # Playwright 全流程收藏/分类树/备份 E2E 测试
 ├── package.json
 └── requirements.txt

@@ -29,8 +29,13 @@ from pipeline import (  # noqa: E402
     load_patches,
     match_patches,
     merge_translation_context,
+    normalize_url,
+    parse_issue_request,
     parse_wpatch,
+    plan_queue_batch,
+    render_check_markdown,
     run_audit,
+    run_check_pages,
     slugify,
 )
 
@@ -562,6 +567,198 @@ class TestPatchDSL(unittest.TestCase):
         out = json.loads(buf.getvalue())
         self.assertEqual(out["count"], 1)
         self.assertEqual(out["patches"][0]["name"], "wikipedia")
+
+
+class TestQueueAndPageCheck(unittest.TestCase):
+    def _write_page(
+        self,
+        pages_dir: Path,
+        slug: str,
+        *,
+        source_url: str,
+        source_domain: str = "",
+        blocks: int = 5,
+        glossary_count: int = 2,
+        extra_html: str = "",
+        include_reader_bar: bool = True,
+        meta_override: dict | None = None,
+    ) -> Path:
+        page_dir = pages_dir / slug
+        page_dir.mkdir(parents=True, exist_ok=True)
+        body_blocks = "".join(
+            f'<p><span class="bi-orig">Orig {i}</span><span class="bi-trans">译文 {i}</span></p>'
+            for i in range(blocks)
+        )
+        bar = '<div id="bilingual-reader-bar"></div>' if include_reader_bar else ""
+        html = f"<!doctype html><html><head><title>{slug}</title></head><body>{body_blocks}{extra_html}{bar}</body></html>"
+        (page_dir / "index.html").write_text(html, encoding="utf-8")
+
+        meta = {
+            "slug": slug,
+            "title_en": f"Title {slug}",
+            "title_zh": f"标题 {slug}",
+            "source_url": source_url,
+            "source_domain": source_domain,
+            "summary": "中文摘要",
+            "tags": ["PLT"],
+            "saved_at": "2026-12-23T00:00:00Z",
+            "block_count": blocks,
+            "glossary_count": glossary_count,
+        }
+        if meta_override:
+            meta.update(meta_override)
+        (page_dir / "meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+        return page_dir
+
+    def test_normalize_url_strips_tracking_hash_port_and_slash(self) -> None:
+        self.assertEqual(
+            normalize_url("https://Example.COM:443/blog/post/?utm_source=x&b=2&a=1&fbclid=zzz#section"),
+            "https://example.com/blog/post?a=1&b=2",
+        )
+        self.assertEqual(
+            normalize_url("http://example.com:80/"),
+            "http://example.com/",
+        )
+        self.assertEqual(
+            normalize_url("https://example.com/a/b/"),
+            normalize_url("https://example.com/a/b"),
+        )
+
+    def test_parse_issue_request_supports_forms_and_shorthand(self) -> None:
+        form_issue = {
+            "number": 12,
+            "title": "[翻译] Deep Embedding",
+            "url": "https://github.com/hahaleyile/Web-Translate/issues/12",
+            "body": (
+                "### 网页 URL\n\nhttps://example.com/post/?utm_medium=social#top\n\n"
+                "### 期望标签\n\nPLT/类型论, 形式化\n\n"
+                "### 术语提示\n\ndeep embedding -> 深层嵌入\n\n"
+                "### 备注\n\n保留公式"
+            ),
+        }
+        parsed = parse_issue_request(form_issue)
+        self.assertEqual(parsed["issue_number"], 12)
+        self.assertEqual(parsed["normalized_url"], "https://example.com/post")
+        self.assertEqual(parsed["tags"], ["PLT/类型论", "形式化"])
+        self.assertIn("deep embedding", parsed["glossary_hint"])
+        self.assertEqual(parsed["note"], "保留公式")
+
+        shorthand = {
+            "number": 13,
+            "title": "Quick submit",
+            "url": "https://github.com/hahaleyile/Web-Translate/issues/13",
+            "body": "URL: https://example.org/doc/\n标签: AI, 编译原理\n备注: 试一下",
+        }
+        parsed2 = parse_issue_request(shorthand)
+        self.assertEqual(parsed2["normalized_url"], "https://example.org/doc")
+        self.assertEqual(parsed2["tags"], ["AI", "编译原理"])
+        self.assertEqual(parsed2["note"], "试一下")
+
+    def test_plan_queue_batch_fifo_limit_and_dedup(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            pages_dir = Path(tmp) / "pages"
+            self._write_page(
+                pages_dir,
+                "2026-12-19-existing",
+                source_url="https://example.com/already-done/",
+                source_domain="example.com",
+            )
+            issues = [
+                {"number": 25, "title": "Third", "body": "https://new3.org/a", "url": "u25"},
+                {"number": 20, "title": "Archived dup", "body": "https://example.com/already-done?utm_source=x", "url": "u20"},
+                {"number": 21, "title": "First", "body": "https://new1.org/a", "url": "u21"},
+                {"number": 22, "title": "Queue dup", "body": "https://new1.org/a/#frag", "url": "u22"},
+                {"number": 23, "title": "Invalid", "body": "no link here", "url": "u23"},
+                {"number": 24, "title": "Second", "body": "https://new2.org/a", "url": "u24"},
+            ]
+            plan = plan_queue_batch(issues, pages_dir=pages_dir, limit=2)
+            self.assertEqual([x["issue_number"] for x in plan["pending"]], [21, 24])
+            self.assertEqual([x["issue_number"] for x in plan["deferred"]], [25])
+            self.assertEqual(len(plan["duplicates"]), 2)
+            self.assertEqual(plan["duplicates"][0]["status"], "duplicate_archived")
+            self.assertEqual(plan["duplicates"][1]["status"], "duplicate_in_queue")
+            self.assertEqual([x["issue_number"] for x in plan["invalid"]], [23])
+
+    def test_check_pages_tiered_auto_merge_and_hard_errors(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            pages_dir = Path(tmp) / "pages"
+            # Existing baseline domain
+            self._write_page(
+                pages_dir,
+                "2026-12-18-base",
+                source_url="https://knownblog.example/post-1",
+                source_domain="knownblog.example",
+            )
+            # 1. Clean page matching wikipedia.wpatch -> auto_merge_eligible = True
+            self._write_page(
+                pages_dir,
+                "2026-12-23-wiki",
+                source_url="https://en.wikipedia.org/wiki/Lambda_calculus",
+                source_domain="en.wikipedia.org",
+            )
+            rep_wiki = run_check_pages(pages_dir, slugs=["2026-12-23-wiki"])
+            self.assertTrue(rep_wiki["passed"], rep_wiki)
+            self.assertTrue(rep_wiki["auto_merge_eligible"], rep_wiki)
+            self.assertIn("满足自动合并条件", render_check_markdown(rep_wiki))
+
+            # 2. Second page from an already-archived baseline domain -> auto_merge_eligible = True
+            self._write_page(
+                pages_dir,
+                "2026-12-23-known",
+                source_url="https://knownblog.example/post-2",
+                source_domain="knownblog.example",
+            )
+            rep_known = run_check_pages(pages_dir, slugs=["2026-12-23-known"])
+            self.assertTrue(rep_known["passed"], rep_known)
+            self.assertTrue(rep_known["auto_merge_eligible"], rep_known)
+
+            # 3. Brand-new unseen domain without .wpatch -> passed=True, auto_merge_eligible=False
+            self._write_page(
+                pages_dir,
+                "2026-12-23-newdom",
+                source_url="https://brandnew.example.net/article",
+                source_domain="brandnew.example.net",
+            )
+            rep_new = run_check_pages(pages_dir, slugs=["2026-12-23-newdom"])
+            self.assertTrue(rep_new["passed"])
+            self.assertFalse(rep_new["auto_merge_eligible"])
+            self.assertEqual(len(rep_new["warnings"]), 1)
+            self.assertIn("需人工审核", render_check_markdown(rep_new))
+
+            # 4. Non-page code change -> passed=True, auto_merge_eligible=False
+            rep_code = run_check_pages(
+                pages_dir,
+                slugs=["2026-12-23-wiki"],
+                changed_files=["pages/2026-12-23-wiki/index.html", "scripts/build_site.py"],
+            )
+            self.assertTrue(rep_code["passed"])
+            self.assertFalse(rep_code["auto_merge_eligible"])
+            self.assertTrue(any(w["code"] == "code_changed" for w in rep_code["warnings"]))
+
+            # 5. Deleted archived page file -> passed=True, auto_merge_eligible=False
+            rep_del = run_check_pages(
+                pages_dir,
+                slugs=["2026-12-23-wiki"],
+                changed_files=["pages/2026-12-23-wiki/index.html", "pages/2026-12-01-gone/index.html"],
+            )
+            self.assertTrue(rep_del["passed"])
+            self.assertFalse(rep_del["auto_merge_eligible"])
+            self.assertTrue(any(w["code"] == "page_deleted" for w in rep_del["warnings"]))
+
+            # 6. Hard errors: external image, missing reader bar, duplicate URL
+            self._write_page(
+                pages_dir,
+                "2026-12-23-bad",
+                source_url="https://knownblog.example/post-1?utm_source=dup",
+                source_domain="knownblog.example",
+                extra_html='<img src="https://cdn.example.com/pic.png">',
+                include_reader_bar=False,
+            )
+            rep_bad = run_check_pages(pages_dir, slugs=["2026-12-23-bad"])
+            self.assertFalse(rep_bad["passed"])
+            self.assertFalse(rep_bad["auto_merge_eligible"])
+            self.assertGreaterEqual(len(rep_bad["errors"]), 3)
+            self.assertIn("质检未通过", render_check_markdown(rep_bad))
 
 
 if __name__ == "__main__":

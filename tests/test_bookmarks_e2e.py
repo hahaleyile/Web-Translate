@@ -151,7 +151,9 @@ def run_e2e(screenshots_dir: Path | None = None) -> None:
                 page.wait_for_selector("#sidebar", state="visible")
                 assert page.locator("#sidebar-toggle-btn").get_attribute("aria-expanded") == "true"
 
-                assert page.locator("#cnt-all").inner_text() == "3"
+                total_pages = json.loads((site_dir / "manifest.json").read_text(encoding="utf-8"))["count"]
+                assert total_pages >= 3
+                assert page.locator("#cnt-all").inner_text() == str(total_pages)
                 assert page.locator("#cnt-starred").inner_text() == "2"
                 assert page.locator("#cnt-noted").inner_text() == "2"
                 assert page.locator("#cnt-uncat").inner_text() == "0"
@@ -191,12 +193,12 @@ def run_e2e(screenshots_dir: Path | None = None) -> None:
                 type_row.locator(".tree-label-btn").click()
                 assert visible_card_count() == 1
                 page.locator("#active-bar .active-chip button").click()
-                assert visible_card_count() == 3
+                assert visible_card_count() == total_pages
 
                 page.fill("#search-input", "哥德尔-根岑")
                 assert visible_card_count() == 1
                 page.fill("#search-input", "")
-                assert visible_card_count() == 3
+                assert visible_card_count() == total_pages
 
                 pl_row.locator(".tree-caret").click()
                 assert page.locator("#category-tree .tree-children.is-collapsed").count() == 1
