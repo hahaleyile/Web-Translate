@@ -101,3 +101,27 @@ python3 -m unittest discover -s tests -p "test_*_unit.py" -v
 # Playwright 端到端测试（验证收藏、层级分类树、备注检索与 JSON 导入导出）
 python3 tests/test_bookmarks_e2e.py
 ```
+
+## Roadmap / Milestones
+
+### Milestone：WARC / WACZ 离线底片接入（规划中）
+
+将 **WARC / WACZ（原始网络流量“底片”）** 与现有的 **SingleFile 双语静态网页（轻量化“阅读版”）** 分层解耦，不在 WARC 流量层直接篡改翻译，而是通过“离线回放 + DOM 定格”接入现有流水线：
+
+```text
+ArchiveWeb.page / Browsertrix 录制 ──▶ WARC / WACZ（本地冷备底片）
+                                            │
+            [本地离线回放 Replay + single-file-cli 定格 + 回放链接清洗]
+                                            ▼
+                                    静态自包含 HTML（中间表示）
+                                            │
+            [完全复用现有流程：extract → 3-Pass 翻译 → audit → inject → publish]
+                                            ▼
+                                    双语归档网页（托管至 GitHub Pages）
+```
+
+计划项：
+- [ ] **`capture` 支持从本地 WARC / WACZ 定格输入**：新增 `--from-wacz` / `--from-warc` 选项，启动临时离线回放器（如 `pywb`）执行 JS 并渲染完成后，用 `single-file-cli` 定格为静态 HTML，同时自动清洗回放代理重写前缀（如 Wombat URL）还原真实外链。
+- [ ] **支持复杂/需登录页面的手动录制闭环**：允许先通过 ArchiveWeb.page 浏览器插件手动登录、过验证或展开折叠区录制 `.wacz`，再交由本仓库流水线离线翻译与归档；同时保留原站 404 后可随时用新模型/新 `.wpatch` 规则重新定格与重翻的能力（大体积 WACZ 留作本地或对象存储冷备，GitHub 仓库仍仅存放轻量双语 HTML）。
+- [ ] **按原站 URL 路径/正则筛选书库（借鉴 Browsertrix 1.27 元数据索引思路）**：利用 `meta.json` / `manifest.json` 中已有的 `source_url`，在书库首页前端支持按域名目录路径或正则表达式快速筛选归档页面。
+
