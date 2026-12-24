@@ -91,8 +91,11 @@
 ## 第四步：配置 Antigravity `/automation` 定时巡检
 
 1. 在 Antigravity 中打开（或创建）关联了 `hahaleyile/Web-Translate` 仓库和 **GitHub 插件** 的 Project。
+   - **重要（云端 Remote Agents 网络与环境配置）**：
+     - 仓库已内置 [`.agents/environment.json`](../.agents/environment.json)，新启动的云端 VM 会在初始化阶段自动执行 `npm install --no-audit --no-fund && pip install -q -r requirements.txt`。
+     - 在非 **Turbo** 模式下（例如 **Request Review**），Antigravity 云端 VM 默认会阻断除已连接插件（`github.com`）与白名单外的全部外网请求，导致无法安装依赖或抓取外部目标网页。请确认 **Settings → Permissions → Remote**（以及该 Project 的 **Project Settings → Permissions**）设为 **Turbo（Always proceed）**；如果希望保留严格白名单模式，则需在 Network Access Rules (`read_url`) 中放行 `registry.npmjs.org`、`pypi.org`、`files.pythonhosted.org` 及目标站点域名，或者改用 **Antigravity 桌面 App 本地 `/automation`**（直接使用本机网络与本地环境，无需反复冷启动装包）。
 2. 新建一个 `/automation`（建议频率：**每 6 小时** 或 **每日 2 次**，例如 `0 9,21 * * *`，时区 `CRON_TZ=Asia/Shanghai`）。
-3. **先手动试跑一次（Test Run）** 以便在无人值守模式下具备必要的工具权限。
+3. **先手动试跑一次（Test Run）** 以便验证外网抓取与工具权限。
 4. 将下方完整 Prompt 直接复制粘贴到 Automation 指令框中：
 
 ````markdown

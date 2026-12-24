@@ -204,7 +204,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_q.add_argument("--pages-dir", default="pages", help="Pages directory (default: pages)")
     p_q.add_argument("--check-url", help="Check if a single URL is already archived")
-    p_q.add_argument("--from-issues-json", help="Path to gh issue list JSON file, or '-' for stdin")
+    p_q.add_argument(
+        "--issues-json",
+        "--from-issues-json",
+        dest="from_issues_json",
+        help="Path to gh issue list JSON file, or '-' for stdin",
+    )
     p_q.add_argument("--limit", type=int, default=3, help="Max pending items to select per run (default: 3)")
     p_q.add_argument("--pages-base-url", default="https://hahaleyile.github.io/Web-Translate", help="GitHub Pages base URL")
     p_q.set_defaults(func=cmd_queue)

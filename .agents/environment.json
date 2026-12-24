@@ -1,0 +1,3 @@
+{
+  "install": "npm install --no-audit --no-fund && pip install -q -r requirements.txt"
+}

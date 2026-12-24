@@ -760,6 +760,17 @@ class TestQueueAndPageCheck(unittest.TestCase):
             self.assertGreaterEqual(len(rep_bad["errors"]), 3)
             self.assertIn("质检未通过", render_check_markdown(rep_bad))
 
+    def test_queue_cli_accepts_both_issues_json_aliases(self) -> None:
+        import bilingual_web
+
+        parser = bilingual_web.build_parser()
+        args1 = parser.parse_args(["queue", "--issues-json", "/tmp/a.json", "--limit", "2"])
+        args2 = parser.parse_args(["queue", "--from-issues-json", "/tmp/b.json", "--limit", "4"])
+        self.assertEqual(args1.from_issues_json, "/tmp/a.json")
+        self.assertEqual(args1.limit, 2)
+        self.assertEqual(args2.from_issues_json, "/tmp/b.json")
+        self.assertEqual(args2.limit, 4)
+
 
 class TestProjectBoardSync(unittest.TestCase):
     def test_extract_linked_issue_numbers_and_resolve_option(self) -> None:
