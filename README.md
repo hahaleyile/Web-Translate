@@ -21,8 +21,8 @@
    - **`main` 分支**：仅存放功能性代码、前端源码、`.wpatch` 补丁、离线依赖与工作流，历史永远干净、克隆体积极小；
    - **`pages` 分支（独立 orphan 分支）**：专门存放归档双语网页 `pages/<slug>/{index.html,meta.json}`；
    - 无论 `main` 更新代码还是 `pages` 合入新文章，GitHub Actions（[deploy-pages.yml](.github/workflows/deploy-pages.yml)）都会自动拼合「`main` 代码 + `pages` 内容」，调用 `scripts/build_site.py` 重建书库首页、注入内嵌收藏条并部署到 GitHub Pages。
-7. **自动化翻译队列、Violentmonkey 右键静默投递与 PR 分级门禁**：
-   - **一键投递脚本（[`userscript/web-translate-queue.user.js`](userscript/web-translate-queue.user.js) `v1.1.0`）**：支持**页面普通右键快捷条（`⚡ 静默投递` / `🔗 投递此链接`，不屏蔽浏览器原生右键菜单）**、`Alt + 右键` 专属菜单、`Alt + Shift + S` 静默快捷键与 `Alt + Shift + T` 详细弹窗，内置书库/队列双查重与免 Token 预填表单兜底。
+7. **自动化翻译队列、Violentmonkey 一键静默投递与 PR 分级门禁**：
+   - **一键投递脚本（[`userscript/web-translate-queue.user.js`](userscript/web-translate-queue.user.js) `v1.2.0`）**：零页面弹窗干扰，通过 Violentmonkey 原生右键/扩展菜单（`v2.48+` 勾选 `Show script commands in page menu`）或 **`Alt + Shift + S`** 静默一键入队，**`Alt + Shift + T`** 打开详细弹窗，内置书库/队列双查重与免 Token 预填表单兜底。
    - **两段式零外网云端闭环**：公网 GitHub Actions（[capture-snapshot.yml](.github/workflows/capture-snapshot.yml)）仅负责多策略抓原始快照并基于 `pages` 切出暂存分支；Antigravity 云端 `/automation` 离线装入 [`vendor/wheels/`](vendor/wheels/)（含 `bs4` + `html5lib`）完成 `extract` 到 `publish` 提 PR 到 `pages`；门禁（[content-gate-reusable.yml](.github/workflows/content-gate-reusable.yml)）高置信度自动合并、显式关单并推进看板至 `Done`，新域名/大文件则标 `needs-review` 移入 `Manual Review`。
    - 详细配置与 Antigravity `/automation` 定时巡检 Prompt 见 [docs/automation-setup.md](docs/automation-setup.md)。
 
@@ -45,7 +45,7 @@ Web-Translate/ (main)
 ├── docs/
 │   └── automation-setup.md             # 看板、Violentmonkey 与 /automation 定时巡检配置指南
 ├── userscript/
-│   └── web-translate-queue.user.js     # Violentmonkey 浏览器右键静默一键投递脚本 (v1.1.0)
+│   └── web-translate-queue.user.js     # Violentmonkey 静默一键投递脚本 (v1.2.0)
 ├── vendor/
 │   └── wheels/                         # 纯 Python 离线依赖包（bs4/soupsieve/html5lib 等，约 364 KB）
 ├── patches/                            # 类 CSS 站点补丁 DSL 规则目录（按 URL 自动匹配）

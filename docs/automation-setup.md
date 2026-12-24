@@ -45,14 +45,14 @@
      - **Metadata**：`Read-only`（自动勾选）
      - 其他全部保持 `No access`。
    - 生成后复制 `github_pat_...`。
-4. 在任意网页按 **`Alt + Shift + T`**（或 `Alt + 右键` → `⚙️ 配置 Token`），粘贴 Token 并保存即可。
+4. 在任意网页按 **`Alt + Shift + T`**（或点 Violentmonkey 扩展图标 → `⚙️ 配置 GitHub Token / 仓库`），粘贴 Token 并保存即可。
+5. **（推荐）开启 Violentmonkey 原生页面右键菜单**：在 Violentmonkey `v2.48+` 中打开 **设置（Settings）→ 弹出菜单（Popup）**，勾选 **`Show script commands in page menu`**（默认关闭）。开启后，页面原生右键菜单里会自动出现 `Violentmonkey → Web-Translate 一键投递翻译队列 → ⚡ 静默一键投递当前页`，与浏览器原生菜单完全融合、绝不弹出第二个菜单。
 
 > **免 Token 兜底**：如果暂不配置 Token，按 `Alt + Shift + T` 依然可以打开悬浮窗并点击「免 Token 预填提交 ↗」，自动跳转到预填好标题、清洗后 URL、标签和备注的 GitHub Issue 表单页。
 
 ### 常用投递方式
-- **页面普通右键（推荐）**：在任意网页空白处或正文点鼠标右键，光标左上方会自动浮现极简快捷条（**不屏蔽浏览器原生右键菜单**）——点 **`⚡ 静默投递`** 立刻后台查重并入队；如果右键指在某个超链接上，还会智能多出 **`🔗 投递此链接`**，不用点开文章就能直接收进队列！（可在 `⚙️ 配置` 中随时开关）
-- **`Alt + 右键`**：在光标处呼出完整的 Web-Translate 专属右键菜单。
-- **`Alt + Shift + S`**：纯键盘静默一键投递当前页；**`Alt + Shift + T`**：打开悬浮弹窗，可填写可选的 `期望标签`、`术语提示`、`备注`。
+- **原生右键菜单 / 扩展菜单**：在浏览器右键菜单（需开启上述 Violentmonkey 设置，Tampermonkey/ScriptCat 也原生支持）或工具栏 Violentmonkey 菜单中点击 **`⚡ 静默一键投递当前页`**，后台自动清理追踪参数、对照书库与队列查重并入队。
+- **快捷键**：**`Alt + Shift + S`** 静默一键投递当前页；**`Alt + Shift + T`** 打开悬浮弹窗，可填写可选的 `期望标签`、`术语提示`、`备注`。
 - **手动网页提交**：直接打开 https://github.com/hahaleyile/Web-Translate/issues/new/choose 选择「网页双语翻译请求」模板。
 
 ---
