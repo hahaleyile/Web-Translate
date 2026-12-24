@@ -90,7 +90,7 @@
 ## 第四步：配置 Antigravity `/automation` 定时巡检
 
 > **为什么拆成两段（Actions 只抓快照，AGY 负责 `extract` 到 `publish`）？**
-> Antigravity Cloud Remote Automations 默认禁止向未登记的外部域名发起 HTTP/HTTPS 出站请求（仅放行已连接的 `github.com`），因此由拥有完整公网的 [`.github/workflows/capture-snapshot.yml`](../.github/workflows/capture-snapshot.yml) 专门负责多策略抓取原始 `snapshot.html` 并推到临时分支 `translate/issue-<N>`，同时仓库内置 228 KB 纯 Python 离线包 [`vendor/wheels/`](../vendor/wheels/)（含 `bs4`/`soupsieve`/`typing-extensions`，无 `lxml` 时自动回退 Python 标准库 `html.parser`）。
+> Antigravity Cloud Remote Automations 默认禁止向未登记的外部域名发起 HTTP/HTTPS 出站请求（仅放行已连接的 `github.com`），因此由拥有完整公网的 [`.github/workflows/capture-snapshot.yml`](../.github/workflows/capture-snapshot.yml) 专门负责多策略抓取原始 `snapshot.html` 并推到临时分支 `translate/issue-<N>`，同时仓库内置 364 KB 纯 Python 离线包 [`vendor/wheels/`](../vendor/wheels/)（含 `bs4`/`soupsieve`/`typing-extensions`/`html5lib`/`webencodings`/`six`，无 `lxml` 时自动使用符合 WHATWG HTML5 规范的 `html5lib`，彻底避免 `html.parser` 在省略闭合标签表格上的嵌套误解析）。
 > 这样 AGY 云端 `/automation` **全程只需访问 `github.com`**、**0 外网白名单维护**，同时保留了 AGY 亲自执行 `extract`、现场分析 DOM、调 `--selector` 甚至编写新 `.wpatch` 与本地 Playwright 截图验证的全部容错能力。
 
 1. 在 Antigravity 中打开（或创建）关联了 `hahaleyile/Web-Translate` 仓库和 **GitHub 插件** 的 Project（仓库已内置 [`.agents/environment.json`](../.agents/environment.json) 自动从 `vendor/wheels/` 离线安装依赖）。
@@ -107,9 +107,9 @@
 
 1. **同步主干并离线安装 Python 依赖**
    - 切换到 `main` 分支并执行 `git fetch origin && git checkout main && git pull --rebase origin main`。
-   - 检查 `bs4` 是否可用；若未安装，执行**纯离线安装**（0 外网请求，约 0.5 秒）：
+   - 检查 `bs4` 与 `html5lib` 是否可用；若未安装，执行**纯离线安装**（0 外网请求，约 0.5 秒）：
      ```bash
-     python3 -c "import bs4" 2>/dev/null || pip install -q --no-index --find-links vendor/wheels beautifulsoup4 soupsieve typing-extensions
+     python3 -c "import bs4, html5lib" 2>/dev/null || pip install -q --no-index --find-links vendor/wheels beautifulsoup4 soupsieve typing-extensions html5lib webencodings six
      ```
    - 拉取已备好快照的待翻译队列（FIFO 顺序，每次最多处理 3 篇）：
      ```bash
@@ -124,9 +124,9 @@
 
 3. **逐篇处理 `pending` 中的快照（最多 3 篇，每篇独立分支与独立 PR）**
    对每条任务（记 Issue 编号为 `N`）：
-   - 检出 Actions 预备好的暂存分支并变基到最新 `origin/main`：
+   - 检出 Actions 预备好的暂存分支并变基到最新 `origin/main`（使用完整 refspec 兼容单分支浅克隆）：
      ```bash
-     git fetch origin "translate/issue-${N}"
+     git fetch origin "+refs/heads/translate/issue-${N}:refs/remotes/origin/translate/issue-${N}"
      git checkout -B "translate/issue-${N}" "origin/translate/issue-${N}"
      git rebase origin/main
      ```

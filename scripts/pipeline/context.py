@@ -10,15 +10,23 @@ from typing import Any
 
 from bs4 import BeautifulSoup
 
-HTML_PARSER: str = (
-    os.environ.get("WT_HTML_PARSER", "").strip()
-    or ("lxml" if importlib.util.find_spec("lxml") is not None else "html.parser")
-)
+def _detect_html_parser() -> str:
+    override = os.environ.get("WT_HTML_PARSER", "").strip()
+    if override:
+        return override
+    if importlib.util.find_spec("lxml") is not None:
+        return "lxml"
+    if importlib.util.find_spec("html5lib") is not None:
+        return "html5lib"
+    return "html.parser"
+
+
+HTML_PARSER: str = _detect_html_parser()
 
 
 def make_soup(markup: str, parser: str | None = None) -> BeautifulSoup:
-    """Create a BeautifulSoup tree using `lxml` when installed, else stdlib `html.parser`."""
-    chosen = parser or os.environ.get("WT_HTML_PARSER", "").strip() or HTML_PARSER
+    """Create a BeautifulSoup tree using `lxml`, else spec-compliant `html5lib`, else `html.parser`."""
+    chosen = parser or _detect_html_parser()
     return BeautifulSoup(markup, chosen)
 
 

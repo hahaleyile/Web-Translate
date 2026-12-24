@@ -1,3 +1,3 @@
 {
-  "install": "pip install -q --no-index --find-links vendor/wheels beautifulsoup4 soupsieve typing-extensions && (npm install --no-audit --no-fund || true)"
+  "install": "pip install -q --no-index --find-links vendor/wheels beautifulsoup4 soupsieve typing-extensions html5lib webencodings six && (npm install --no-audit --no-fund || true)"
 }

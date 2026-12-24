@@ -43,7 +43,7 @@ Web-Translate/
 ├── userscript/
 │   └── web-translate-queue.user.js     # Violentmonkey 浏览器一键投递翻译队列脚本
 ├── vendor/
-│   └── wheels/                         # 纯 Python 离线依赖包（bs4/soupsieve/typing-extensions，约 228 KB）
+│   └── wheels/                         # 纯 Python 离线依赖包（bs4/soupsieve/html5lib 等，约 364 KB）
 ├── patches/                            # 类 CSS 站点补丁 DSL 规则目录（按 URL 自动匹配）
 │   ├── wikipedia.wpatch                # Wikipedia：筹款弹窗、惰性 MathML、导航盒、引用与文献正体
 │   └── stackexchange.wpatch            # Stack Exchange / Stack Overflow / MathOverflow 多容器问答

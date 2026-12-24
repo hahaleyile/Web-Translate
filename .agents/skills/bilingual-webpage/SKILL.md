@@ -198,12 +198,13 @@ handles public-internet `single-file-cli` capture only and stages raw
 `translate/issue-<N>` (swapping `to-translate` -> `snapshot-ready`), so the
 unattended agent needs **zero outbound internet outside `github.com`**:
 
-1. Bootstrap `bs4` offline if missing (no `pypi.org` or `npmjs.org` needed;
-   falls back automatically to stdlib `html.parser` when `lxml` is absent):
+1. Bootstrap `bs4` + `html5lib` offline if missing (no `pypi.org` or `npmjs.org`
+   needed; `make_soup` uses `lxml` -> `html5lib` -> `html.parser`, so omitted
+   HTML5 closing tags like `<th>A<th>B</tr>` parse identically to Chrome):
    ```bash
-   python3 -c "import bs4" 2>/dev/null || \
+   python3 -c "import bs4, html5lib" 2>/dev/null || \
      pip install -q --no-index --find-links "$REPO/vendor/wheels" \
-       beautifulsoup4 soupsieve typing-extensions
+       beautifulsoup4 soupsieve typing-extensions html5lib webencodings six
    ```
 2. Fetch open `snapshot-ready` issues and plan a deduplicated FIFO batch:
    ```bash
@@ -215,7 +216,9 @@ unattended agent needs **zero outbound internet outside `github.com`**:
 3. Close already-archived duplicates (commenting their live Pages URL and
    swapping `snapshot-ready` -> `published`).
 4. For each pending issue `#N`:
-   - Check out `origin/translate/issue-<N>` and `git rebase origin/main`.
+   - Fetch and check out `translate/issue-<N>` with an explicit refspec
+     (`git fetch origin "+refs/heads/translate/issue-<N>:refs/remotes/origin/translate/issue-<N>"`)
+     and `git rebase origin/main`.
    - Read `.wt_capture/issue-<N>/request.json` and run **Step 2 (`extract`)**
      directly on `.wt_capture/issue-<N>/snapshot.html` (inspecting DOM, tuning
      `--selector`, or adding a new `patches/<site>.wpatch` if extraction needs
