@@ -11,8 +11,10 @@ import argparse
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import urlsplit
 
 _SCRIPT_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPT_DIR not in sys.path:
@@ -24,6 +26,17 @@ DEFAULT_DESKTOP_UA = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
+POLITE_TOOL_UA = "Web-Translate/1.0 (https://github.com/hahaleyile/Web-Translate; bilingual-archiver)"
+
+WIKIMEDIA_HOST_SUFFIXES = (
+    "wikipedia.org",
+    "wikimedia.org",
+    "wiktionary.org",
+    "wikibooks.org",
+    "wikisource.org",
+    "wikiquote.org",
+    "wikiversity.org",
+)
 
 BLOCKED_TITLE_MARKERS = (
     "just a moment",
@@ -34,6 +47,9 @@ BLOCKED_TITLE_MARKERS = (
     "403 forbidden",
     "404 not found",
     "page not found",
+    "429 too many requests",
+    "too many requests",
+    "wikimedia error",
     "502 bad gateway",
     "503 service unavailable",
     "error 1020",
@@ -48,7 +64,15 @@ BLOCKED_SHORT_BODY_MARKERS = (
     "sorry, you have been blocked",
     "access to this page has been denied",
     "cf-browser-verification",
+    "error: 429",
+    "too many requests. please email",
+    "rate limit exceeded",
 )
+
+
+def is_wikimedia_url(url: str) -> bool:
+    host = (urlsplit(url).hostname or "").lower()
+    return any(host == suffix or host.endswith("." + suffix) for suffix in WIKIMEDIA_HOST_SUFFIXES)
 
 
 def inspect_captured_snapshot(
@@ -101,7 +125,7 @@ def inspect_captured_snapshot(
                 "title": title,
                 "text_chars": text_chars,
                 "preview_snippet": preview,
-                "reason": f"疑似命中反爬/错误页（标题包含 `{marker}`）",
+                "reason": f"疑似命中反爬/限流/错误页（标题包含 `{marker}`）",
             }
 
     if text_chars < 1500:
@@ -113,7 +137,7 @@ def inspect_captured_snapshot(
                     "title": title,
                     "text_chars": text_chars,
                     "preview_snippet": preview,
-                    "reason": f"疑似命中反爬/人机验证页（正文包含 `{marker}`）",
+                    "reason": f"疑似命中反爬/限流/验证页（正文包含 `{marker}`）",
                 }
 
     if text_chars < min_text_chars:
@@ -143,6 +167,7 @@ def _default_run_capture(
     wait_delay: int,
     wait_until: str,
     user_agent: str,
+    max_parallel_per_host: int = 4,
     timeout: int = 180,
 ) -> tuple[int, str]:
     bilingual_cli = Path(__file__).resolve().parent / "bilingual_web.py"
@@ -159,6 +184,7 @@ def _default_run_capture(
         wait_until,
         "--user-agent",
         user_agent,
+        f"--singlefile-arg=--max-parallel-requests-per-host={max_parallel_per_host}",
     ]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
@@ -175,22 +201,64 @@ def capture_with_retries(
     user_agent: str = DEFAULT_DESKTOP_UA,
     min_size_kb: float = 4.0,
     min_text_chars: int = 250,
+    retry_backoff_sec: float = 3.0,
     runner: Callable[..., tuple[int, str]] = _default_run_capture,
 ) -> dict[str, Any]:
-    """Attempt capture with escalating wait strategies (load -> networkIdle)."""
+    """Attempt capture with escalating wait, concurrency, and User-Agent strategies."""
     matched = match_patches(url)
     patch_delays = [p.wait_delay for p in matched if p.wait_delay is not None]
     base_delay = max(patch_delays) if patch_delays else 2000
 
-    strategies = [
-        {"name": "standard_load", "wait_delay": max(base_delay, 2000), "wait_until": "load"},
-        {"name": "patient_network_idle", "wait_delay": max(base_delay, 5000), "wait_until": "networkIdle"},
-    ]
+    if is_wikimedia_url(url):
+        # Wikimedia Varnish rate-limits spoofed desktop Chrome UAs from datacenter IPs;
+        # follow Wikimedia User-Agent Policy with polite descriptive UA and low concurrency.
+        strategies = [
+            {
+                "name": "wikimedia_polite_load",
+                "wait_delay": max(base_delay, 2500),
+                "wait_until": "load",
+                "user_agent": POLITE_TOOL_UA,
+                "max_parallel_per_host": 2,
+            },
+            {
+                "name": "wikimedia_polite_network_idle",
+                "wait_delay": max(base_delay, 5000),
+                "wait_until": "networkIdle",
+                "user_agent": POLITE_TOOL_UA,
+                "max_parallel_per_host": 1,
+            },
+        ]
+    else:
+        strategies = [
+            {
+                "name": "standard_load",
+                "wait_delay": max(base_delay, 2000),
+                "wait_until": "load",
+                "user_agent": user_agent,
+                "max_parallel_per_host": 4,
+            },
+            {
+                "name": "patient_network_idle",
+                "wait_delay": max(base_delay, 5000),
+                "wait_until": "networkIdle",
+                "user_agent": user_agent,
+                "max_parallel_per_host": 2,
+            },
+            {
+                "name": "polite_tool_ua_fallback",
+                "wait_delay": max(base_delay, 4000),
+                "wait_until": "load",
+                "user_agent": POLITE_TOOL_UA,
+                "max_parallel_per_host": 1,
+            },
+        ]
 
     attempts: list[dict[str, Any]] = []
     last_inspect: dict[str, Any] = {}
 
     for idx, strat in enumerate(strategies, start=1):
+        if idx > 1 and retry_backoff_sec > 0:
+            time.sleep(retry_backoff_sec)
         if out_path.exists():
             out_path.unlink()
         out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -200,7 +268,8 @@ def capture_with_retries(
             out_path,
             wait_delay=strat["wait_delay"],
             wait_until=strat["wait_until"],
-            user_agent=user_agent,
+            user_agent=strat["user_agent"],
+            max_parallel_per_host=strat["max_parallel_per_host"],
         )
         inspected = inspect_captured_snapshot(
             out_path,
@@ -213,6 +282,7 @@ def capture_with_retries(
             "strategy": strat["name"],
             "wait_delay": strat["wait_delay"],
             "wait_until": strat["wait_until"],
+            "max_parallel_per_host": strat["max_parallel_per_host"],
             "exit_code": rc,
             "ok": rc == 0 and inspected["ok"],
             "size_kb": inspected["size_kb"],

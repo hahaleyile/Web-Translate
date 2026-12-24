@@ -891,6 +891,17 @@ class TestSnapshotCapture(unittest.TestCase):
             self.assertFalse(rep_cf["ok"])
             self.assertIn("反爬", rep_cf["reason"])
 
+            # Wikimedia 429 Error page must be rejected
+            p_wm = Path(tmp) / "wm429.html"
+            p_wm.write_text(
+                f"<!doctype html><html><head><title>Wikimedia Error</title></head>"
+                f"<body>{padding}<p>Error: 429, Too many requests. Please email noc@wikimedia.org.</p></body></html>",
+                encoding="utf-8",
+            )
+            rep_wm = cis.inspect_captured_snapshot(p_wm)
+            self.assertFalse(rep_wm["ok"])
+            self.assertIn("wikimedia error", rep_wm["reason"])
+
             # Long genuine article discussing 404 / Cloudflare should NOT false-positive
             p_ok = Path(tmp) / "wiki.html"
             prose = "Kripke semantics is a formal semantics for non-classical logic systems. " * 60
@@ -906,10 +917,10 @@ class TestSnapshotCapture(unittest.TestCase):
     def test_capture_with_retries_escalates_to_network_idle(self) -> None:
         import capture_issue_snapshot as cis
 
-        calls: list[tuple[int, str]] = []
+        calls: list[tuple[int, str, str, int]] = []
 
-        def fake_runner(url, out_path, *, wait_delay, wait_until, user_agent):
-            calls.append((wait_delay, wait_until))
+        def fake_runner(url, out_path, *, wait_delay, wait_until, user_agent, max_parallel_per_host):
+            calls.append((wait_delay, wait_until, user_agent, max_parallel_per_host))
             if len(calls) == 1:
                 out_path.write_text("<html><head><title>Loading...</title></head><body>Hi</body></html>", encoding="utf-8")
                 return 0, "ok"
@@ -925,12 +936,16 @@ class TestSnapshotCapture(unittest.TestCase):
             rep = cis.capture_with_retries(
                 "https://en.wikipedia.org/wiki/Kripke_semantics",
                 out_html,
+                retry_backoff_sec=0.0,
                 runner=fake_runner,
             )
             self.assertTrue(rep["ok"], rep)
             self.assertEqual(len(calls), 2)
-            self.assertEqual(calls[0], (2500, "load"))
-            self.assertEqual(calls[1], (5000, "networkIdle"))
+            self.assertEqual(calls[0][:2], (2500, "load"))
+            self.assertEqual(calls[0][2], cis.POLITE_TOOL_UA)
+            self.assertEqual(calls[0][3], 2)
+            self.assertEqual(calls[1][:2], (5000, "networkIdle"))
+            self.assertEqual(calls[1][3], 1)
 
 
 if __name__ == "__main__":
