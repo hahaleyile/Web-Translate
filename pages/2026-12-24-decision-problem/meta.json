@@ -1,0 +1,18 @@
+{
+  "slug": "2026-12-24-decision-problem",
+  "title_en": "Decision problem",
+  "title_zh": "判定问题",
+  "source_url": "https://en.wikipedia.org/wiki/Decision_problem",
+  "source_domain": "en.wikipedia.org",
+  "domain": "计算复杂性理论 / 可计算性理论（Computability & Computational Complexity Theory）",
+  "summary": "本文介绍可计算性理论与计算复杂性理论中的基础概念——判定问题（即对给定输入集合提出是–否问题的计算问题）。文章先通过素性测试、整除性及停机问题等例子阐释判定过程、可判定性与不可判定性，并以形式语言、字母表、哥德尔配数和特征函数给出严格定义；随后区分递归集对应的可判定问题与递归可枚举集对应的半可判定问题，介绍基于多一可归约性与多项式时间归约的完全问题及复杂度类刻画；最后对比判定问题与函数问题、优化问题的相互转化及其在计算复杂性上的差异（如函数图、特征函数及旅行商问题的阈值判定形式）。",
+  "tags": [
+    "Computational Complexity",
+    "Computability Theory",
+    "Decision Problem",
+    "Wikipedia"
+  ],
+  "saved_at": "2026-12-24T11:56:03Z",
+  "block_count": 50,
+  "glossary_count": 52
+}
