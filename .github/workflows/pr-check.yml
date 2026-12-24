@@ -154,9 +154,11 @@ jobs:
         if: success() && github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft
         env:
           GH_TOKEN: ${{ github.token }}
+          PROJECT_TOKEN: ${{ secrets.PROJECT_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           AUTO_ELIGIBLE: ${{ steps.page_check.outputs.auto_merge_eligible }}
           REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
         run: |
           pr_json=$(gh pr view "$PR_NUMBER" --repo "$REPO" --json labels,state,isDraft,body)
           has_auto_label=$(echo "$pr_json" | jq -r '[.labels[].name] | index("auto-merge") != null')
@@ -183,4 +185,14 @@ jobs:
           else
             echo "PR passed hard checks with soft warnings — marking needs-review for human eyeball."
             gh pr edit "$PR_NUMBER" --repo "$REPO" --add-label "needs-review" || true
+
+            # Move linked Issue(s) in Project #3 to Manual Review (skipped cleanly if PROJECT_TOKEN is unset)
+            PR_BODY=$(echo "$pr_json" | jq -r '.body // ""') \
+              python3 scripts/sync_project_status.py \
+                --project-owner "$OWNER" \
+                --project-number 3 \
+                --repository "$REPO" \
+                --status "Manual Review" \
+                --pr-body-env PR_BODY \
+                --optional || true
           fi

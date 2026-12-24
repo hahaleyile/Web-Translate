@@ -64,9 +64,15 @@
    - `👀 待审核`
    - `✅ 已上线`
    - `⚠️ 需人工处理`
-3. 点击看板右上角 `···` → **Workflows**，启用两个内置自动化规则：
-   - **Auto-add to project**：选择仓库 `hahaleyile/Web-Translate`，筛选条件填 `is:issue label:to-translate`，目标列设为 `📥 待翻译`。
-   - **Item closed**：将关闭的 Issue 自动移至 `✅ 已上线`（当 PR 合并触发 `Closes #<N>` 自动关单时，卡片会自动滑入已上线列）。
+3. 点击看板右上角 `···` → **Workflows**，启用内置自动化规则：
+   - **Auto-add to project**：选择仓库 `hahaleyile/Web-Translate`，筛选条件填 `is:issue label:to-translate`，目标列设为 `Todo`（或 `📥 待翻译`）。
+   - **Pull request linked to issue**：当 Automation 提 PR 并带 `Closes #<N>` 时自动移到 `In Progress`（或 `👀 待审核`）。
+   - **Item closed**：当 PR 合并触发 `Closes #<N>` 自动关单时，卡片自动滑入 `Done`（或 `✅ 已上线`）。
+4. **开启 `Manual Review` 列自动流转（[`.github/workflows/project-board-sync.yml`](../.github/workflows/project-board-sync.yml)）**：
+   - GitHub Projects 内置 Workflows 无法按标签自动改列，本仓库已内置 [`project-board-sync.yml`](../.github/workflows/project-board-sync.yml)（并联动 [`pr-check.yml`](../.github/workflows/pr-check.yml)），在 Issue 被打 `needs-manual` 标签或关联 PR 命中软告警被打 `needs-review` 时，自动将 Project `#3` 中的卡片移到 **`Manual Review`** 列（并在打 `in-review` / `to-translate` / `published` 时同步状态）。
+   - 要激活此同步，只需配置 1 个 Actions Secret：
+     1. 打开 [GitHub Tokens (classic) → Generate new token](https://github.com/settings/tokens/new)，**只需勾选 `project` 这一项权限**（公开仓库无需勾 `repo`）。
+     2. 打开仓库 **Settings → Secrets and variables → Actions → New repository secret**，名称填 `PROJECT_TOKEN`，粘贴该 Token 即可（未配置时脚本会安全跳过，不影响 PR 门禁与 Pages 部署）。
 
 ---
 

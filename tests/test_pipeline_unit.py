@@ -761,5 +761,99 @@ class TestQueueAndPageCheck(unittest.TestCase):
             self.assertIn("质检未通过", render_check_markdown(rep_bad))
 
 
+class TestProjectBoardSync(unittest.TestCase):
+    def test_extract_linked_issue_numbers_and_resolve_option(self) -> None:
+        import sync_project_status as sps
+
+        nums = sps.extract_linked_issue_numbers(
+            "Summary\nCloses #12\nAlso fixes #7 and resolves #12."
+        )
+        self.assertEqual(nums, [12, 7])
+
+        options = [
+            {"id": "1", "name": "Todo"},
+            {"id": "2", "name": "In Progress"},
+            {"id": "3", "name": "Done"},
+            {"id": "4", "name": "Manual Review"},
+        ]
+        self.assertEqual(sps.resolve_status_option(options, "manual review")["id"], "4")
+        with self.assertRaises(ValueError):
+            sps.resolve_status_option(options, "Nonexistent")
+
+    def test_sync_issues_to_status_graphql_sequence(self) -> None:
+        import sync_project_status as sps
+
+        calls: list[tuple[str, dict]] = []
+
+        def fake_graphql(token: str, query: str, variables: dict) -> dict:
+            calls.append((query.strip().splitlines()[0], variables))
+            if "projectV2(number:" in query:
+                return {
+                    "user": {
+                        "projectV2": {
+                            "id": "PVT_1",
+                            "title": "Queue",
+                            "field": {
+                                "id": "FIELD_STATUS",
+                                "options": [
+                                    {"id": "OPT_TODO", "name": "Todo"},
+                                    {"id": "OPT_MR", "name": "Manual Review"},
+                                ],
+                            },
+                        }
+                    }
+                }
+            if "issue(number:" in query:
+                return {"repository": {"issue": {"id": f"ISSUE_{variables['issueNumber']}", "title": "T"}}}
+            if "addProjectV2ItemById" in query:
+                return {"addProjectV2ItemById": {"item": {"id": f"ITEM_{variables['contentId']}"}}}
+            if "updateProjectV2ItemFieldValue" in query:
+                return {"updateProjectV2ItemFieldValue": {"projectV2Item": {"id": variables["itemId"]}}}
+            raise AssertionError(f"Unexpected query: {query}")
+
+        res = sps.sync_issues_to_status(
+            token="tok",
+            project_owner="hahaleyile",
+            project_number=3,
+            repository="hahaleyile/Web-Translate",
+            issue_numbers=[14, 14],
+            target_status="Manual Review",
+            graphql_fn=fake_graphql,
+        )
+        self.assertFalse(res["skipped"])
+        self.assertEqual(len(res["updated"]), 1)
+        self.assertEqual(res["updated"][0]["item_id"], "ITEM_ISSUE_14")
+        self.assertEqual(res["updated"][0]["status"], "Manual Review")
+        self.assertEqual(calls[-1][1]["optionId"], "OPT_MR")
+
+    def test_cli_optional_exits_zero_without_token(self) -> None:
+        import contextlib
+        import io
+        import os
+        import sync_project_status as sps
+
+        old = os.environ.pop("TEST_EMPTY_PROJECT_TOKEN", None)
+        try:
+            buf = io.StringIO()
+            err = io.StringIO()
+            with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
+                rc = sps.main(
+                    [
+                        "--label",
+                        "needs-manual",
+                        "--issue",
+                        "5",
+                        "--token-env",
+                        "TEST_EMPTY_PROJECT_TOKEN",
+                        "--optional",
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            self.assertEqual(json.loads(buf.getvalue())["reason"], "missing_token")
+        finally:
+            if old is not None:
+                os.environ["TEST_EMPTY_PROJECT_TOKEN"] = old
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -33,6 +33,7 @@ Web-Translate/
 │   ├── ISSUE_TEMPLATE/translate.yml    # GitHub Issue 表单模板（自动带 to-translate 标签）
 │   └── workflows/
 │       ├── pr-check.yml                # PR 质量门禁、质检评论报告与分级自动合并
+│       ├── project-board-sync.yml      # GitHub Projects v2 看板列（Manual Review 等）自动同步
 │       └── deploy-pages.yml            # GitHub Pages CI/CD（push 与自动合并后自动部署）
 ├── docs/
 │   └── automation-setup.md             # 看板、Violentmonkey 与 /automation 定时巡检配置指南
@@ -58,6 +59,7 @@ Web-Translate/
 ├── scripts/
 │   ├── bilingual_web.py                # 统一 CLI 入口（11 个子命令）
 │   ├── build_site.py                   # 静态书库构建器（读取 web/ 模板与静态资源）
+│   ├── sync_project_status.py          # GitHub Projects v2 状态列同步脚本（纯标准库）
 │   ├── single-file-wrapper.mjs         # single-file-cli Node 22+ 封装
 │   └── pipeline/                       # 按阶段拆分的纯 Python 流水线模块
 │       ├── capture.py / extract.py / patch_dsl.py / context.py

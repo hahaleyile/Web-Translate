@@ -1,0 +1,66 @@
+name: Sync Project Board Status
+
+on:
+  issues:
+    types: [labeled]
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  sync-issue-label:
+    if: >-
+      github.event_name == 'issues' &&
+      (
+        github.event.label.name == 'needs-manual' ||
+        github.event.label.name == 'in-review' ||
+        github.event.label.name == 'to-translate' ||
+        github.event.label.name == 'published'
+      )
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Sync Issue status to Project #3
+        env:
+          PROJECT_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+          ADDED_LABEL: ${{ github.event.label.name }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          python3 scripts/sync_project_status.py \
+            --project-owner "$OWNER" \
+            --project-number 3 \
+            --repository "$REPO" \
+            --label "$ADDED_LABEL" \
+            --issue "$ISSUE_NUMBER" \
+            --optional
+
+  sync-pr-needs-review:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.label.name == 'needs-review'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Move linked Issue(s) to Manual Review in Project #3
+        env:
+          PROJECT_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          python3 scripts/sync_project_status.py \
+            --project-owner "$OWNER" \
+            --project-number 3 \
+            --repository "$REPO" \
+            --status "Manual Review" \
+            --pr-body-env PR_BODY \
+            --optional
