@@ -1,0 +1,18 @@
+{
+  "slug": "2026-12-19-de-bruijn-indices-nlab",
+  "title_en": "de Bruijn indices",
+  "title_zh": "德布鲁因索引",
+  "source_url": "https://ncatlab.org/nlab/show/de+Bruijn+indices",
+  "source_domain": "ncatlab.org",
+  "domain": "Type Theory / Category Theory / Lambda Calculus",
+  "summary": "本条目介绍类型论与 λ-演算中的德布鲁因索引（de Bruijn indices），由 Nicolaas de Bruijn 于 1972 年提出。该记法无需为绑定变量命名，而是直接用自然数（带下划线的数字）指示每个变量到其对应 λ-抽象绑定处的层级距离。在传统命名记法中，绑定变量不仅在形式化变量代换时容易引发捕获问题，而且 α-等价的表达式（如 λx.ϕ(x) 与 λy.ϕ(y)）外观不同；使用德布鲁因索引后，二者统一写作 λϕ(0̲)，嵌套抽象及同时含自由变量与绑定变量的表达式也获得唯一的无名表示。条目还关联了显式代换，并给出 Théo Winterhalter 博士论文、de Bruijn 原始论文及维基百科等参考文献。",
+  "tags": [
+    "Type Theory",
+    "Category Theory",
+    "Lambda Calculus",
+    "nLab"
+  ],
+  "saved_at": "2026-12-19T18:49:23Z",
+  "block_count": 13,
+  "glossary_count": 15
+}

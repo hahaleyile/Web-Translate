@@ -1,0 +1,21 @@
+name: Pages PR Quality Gate
+
+on:
+  pull_request:
+    branches: ["pages"]
+    types: [opened, synchronize, reopened, labeled, ready_for_review]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: "pages-pr-gate-${{ github.event.pull_request.number }}"
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    if: github.event.action != 'labeled' || github.event.label.name == 'auto-merge'
+    uses: hahaleyile/Web-Translate/.github/workflows/content-gate-reusable.yml@main
+    secrets: inherit

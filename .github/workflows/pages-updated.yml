@@ -1,0 +1,15 @@
+name: Pages Branch Updated
+
+on:
+  push:
+    branches: ["pages"]
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Signal main deploy-pages workflow via workflow_run
+        run: echo "pages branch updated at ${{ github.sha }}"
