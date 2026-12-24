@@ -1,0 +1,20 @@
+{
+  "issue_number": 3,
+  "issue_title": "[翻译] List of NP-complete problems - Wikipedia",
+  "issue_url": "https://github.com/hahaleyile/Web-Translate/issues/3",
+  "url": "https://en.wikipedia.org/wiki/List_of_NP-complete_problems",
+  "normalized_url": "https://en.wikipedia.org/wiki/List_of_NP-complete_problems",
+  "tags": [],
+  "glossary_hint": "",
+  "note": "",
+  "status": "pending",
+  "captured_at": "2026-12-24T11:48:48Z",
+  "target_base_branch": "pages",
+  "snapshot_path": ".wt_capture/issue-3/snapshot.html",
+  "snapshot_title": "List of NP-complete problems - Wikipedia",
+  "snapshot_size_kb": 462.6,
+  "snapshot_text_chars": 22161,
+  "matched_patches": [
+    "wikipedia"
+  ]
+}
