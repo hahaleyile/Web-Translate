@@ -1,0 +1,215 @@
+name: Reusable Content PR Quality Gate
+
+on:
+  workflow_call:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  quality-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout tooling code (main)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: code
+
+      - name: Checkout content PR (pages)
+        uses: actions/checkout@v4
+        with:
+          path: content
+          fetch-depth: 0
+
+      - name: Ensure pages base branch ref is available
+        working-directory: content
+        run: git fetch origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}"
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: code/requirements.txt
+
+      - name: Install Python dependencies
+        run: pip install -q -r code/requirements.txt
+
+      - name: Run unit tests (main code)
+        id: unit_tests
+        working-directory: code
+        continue-on-error: true
+        run: python3 -m unittest discover -s tests -p "test_*_unit.py" -v
+
+      - name: Run bilingual page quality gate
+        id: page_check
+        continue-on-error: true
+        run: |
+          set +e
+          python3 code/scripts/bilingual_web.py check-pages \
+            --pages-dir content/pages \
+            --changed-from "origin/${{ github.base_ref }}" \
+            --patches-dir code/patches \
+            --json-out /tmp/pr_report.json \
+            --markdown-out /tmp/pr_report.md \
+            --strict
+          exit_code=$?
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          from pathlib import Path
+
+          p = Path("/tmp/pr_report.json")
+          if p.is_file():
+              data = json.loads(p.read_text(encoding="utf-8"))
+              print(f"passed={'true' if data.get('passed') else 'false'}")
+              print(f"auto_merge_eligible={'true' if data.get('auto_merge_eligible') else 'false'}")
+              print(f"checked_count={data.get('checked_count', 0)}")
+              print(f"error_count={len(data.get('errors', []))}")
+              print(f"warning_count={len(data.get('warnings', []))}")
+          else:
+              print("passed=false")
+              print("auto_merge_eligible=false")
+              print("checked_count=0")
+              print("error_count=1")
+              print("warning_count=0")
+          PY
+          exit $exit_code
+
+      - name: Validate full static site build (main code + PR pages)
+        id: site_build
+        continue-on-error: true
+        run: |
+          python3 code/scripts/build_site.py \
+            --pages-dir content/pages \
+            --output-dir /tmp/_site \
+            --repo-url "https://github.com/${{ github.repository }}"
+
+      - name: Post or update sticky PR quality report
+        if: always() && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          UNIT_OUTCOME: ${{ steps.unit_tests.outcome }}
+          CHECK_PASSED: ${{ steps.page_check.outputs.passed }}
+          AUTO_ELIGIBLE: ${{ steps.page_check.outputs.auto_merge_eligible }}
+          BUILD_OUTCOME: ${{ steps.site_build.outcome }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          md_path = Path("/tmp/pr_report.md")
+          body = md_path.read_text(encoding="utf-8") if md_path.is_file() else "<!-- web-translate-pr-check -->\n### ❌ 质检脚本执行失败\n"
+
+          unit_ok = os.environ.get("UNIT_OUTCOME") == "success"
+          check_ok = os.environ.get("CHECK_PASSED") == "true"
+          build_ok = os.environ.get("BUILD_OUTCOME") == "success"
+          auto_ok = os.environ.get("AUTO_ELIGIBLE") == "true"
+
+          footer = [
+              "---",
+              "**CI 检查明细（目标分支：`pages`）**",
+              f"- 单元测试 (`main` 代码)：{'✅ 通过' if unit_ok else '❌ 失败'}",
+              f"- 归档质检 (`check-pages`)：{'✅ 通过' if check_ok else '❌ 失败'}",
+              f"- 静态站点构建 (`build_site.py`)：{'✅ 通过' if build_ok else '❌ 失败'}",
+          ]
+          if unit_ok and check_ok and build_ok:
+              if auto_ok:
+                  footer.append("- 分级策略：🟢 **高置信度（0 错误 · 0 告警）** — 若带有 `auto-merge` 标签将自动 Squash 合并至 `pages` 分支并触发 Pages 部署。")
+              else:
+                  footer.append("- 分级策略：🟡 **需人工审核** — 硬性检查通过但命中审核告警，已保留 PR 等待确认后手动 Merge 至 `pages`。")
+          else:
+              footer.append("- 分级策略：🔴 **已阻止合并** — 请修复失败项后重新推送。")
+
+          Path("/tmp/pr_comment.md").write_text(body.rstrip() + "\n\n" + "\n".join(footer) + "\n", encoding="utf-8")
+          PY
+
+          existing_id=$(gh api "repos/${REPO}/issues/${PR_NUMBER}/comments" --paginate \
+            --jq '.[] | select(.body | contains("<!-- web-translate-pr-check -->")) | .id' | head -n 1 || true)
+
+          if [ -n "$existing_id" ]; then
+            gh api -X PATCH "repos/${REPO}/issues/comments/${existing_id}" \
+              -F "body=@/tmp/pr_comment.md" >/dev/null
+          else
+            gh api -X POST "repos/${REPO}/issues/${PR_NUMBER}/comments" \
+              -F "body=@/tmp/pr_comment.md" >/dev/null
+          fi
+
+      - name: Enforce quality gate checks
+        run: |
+          if [ "${{ steps.unit_tests.outcome }}" != "success" ]; then
+            echo "::error::Unit tests failed."
+            exit 1
+          fi
+          if [ "${{ steps.page_check.outputs.passed }}" != "true" ]; then
+            echo "::error::Page quality gate reported blocking errors."
+            exit 1
+          fi
+          if [ "${{ steps.site_build.outcome }}" != "success" ]; then
+            echo "::error::Static site build failed."
+            exit 1
+          fi
+
+      - name: Apply tiered auto-merge or needs-review label
+        if: success() && github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROJECT_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          AUTO_ELIGIBLE: ${{ steps.page_check.outputs.auto_merge_eligible }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          pr_json=$(gh pr view "$PR_NUMBER" --repo "$REPO" --json labels,state,isDraft,body)
+          has_auto_label=$(echo "$pr_json" | jq -r '[.labels[].name] | index("auto-merge") != null')
+          has_needs_review=$(echo "$pr_json" | jq -r '[.labels[].name] | index("needs-review") != null')
+          is_open=$(echo "$pr_json" | jq -r '.state == "OPEN" and (.isDraft | not)')
+
+          if [ "$is_open" != "true" ] || [ "$has_auto_label" != "true" ]; then
+            echo "Skipping tiered auto-merge (is_open=$is_open, has_auto_label=$has_auto_label)."
+            exit 0
+          fi
+
+          if [ "$AUTO_ELIGIBLE" = "true" ]; then
+            echo "High-confidence content PR passed all checks — auto-merging into pages via squash..."
+            if [ "$has_needs_review" = "true" ]; then
+              gh pr edit "$PR_NUMBER" --repo "$REPO" --remove-label "needs-review" || true
+            fi
+            gh pr merge "$PR_NUMBER" --repo "$REPO" --squash --delete-branch
+
+            # Explicitly close linked queue issues and move Project #3 card to Done
+            linked_issues=$(echo "$pr_json" | jq -r '.body // ""' | grep -oiE '(close[sd]?|fix(e[sd])?|resolve[sd]?)[[:space:]]+#[0-9]+' | grep -oE '[0-9]+' | sort -u || true)
+            for issue_num in $linked_issues; do
+              gh issue edit "$issue_num" --repo "$REPO" \
+                --remove-label "to-translate" \
+                --remove-label "snapshot-ready" \
+                --remove-label "in-review" \
+                --add-label "published" || true
+              gh issue close "$issue_num" --repo "$REPO" \
+                --reason completed \
+                --comment "✅ PR #${PR_NUMBER} 已通过质量门禁并自动合并至 \`pages\` 分支，正在部署至 GitHub Pages，关闭本队列任务。" || true
+              python3 code/scripts/sync_project_status.py \
+                --project-owner "$OWNER" \
+                --project-number 3 \
+                --repository "$REPO" \
+                --status "Done" \
+                --issue "$issue_num" \
+                --optional || true
+            done
+          else
+            echo "Content PR passed hard checks with soft warnings — marking needs-review for human eyeball."
+            gh pr edit "$PR_NUMBER" --repo "$REPO" --add-label "needs-review" || true
+
+            PR_BODY=$(echo "$pr_json" | jq -r '.body // ""') \
+              python3 code/scripts/sync_project_status.py \
+                --project-owner "$OWNER" \
+                --project-number 3 \
+                --repository "$REPO" \
+                --status "Manual Review" \
+                --pr-body-env PR_BODY \
+                --optional || true
+          fi

@@ -37,28 +37,54 @@ def start_server(directory: Path) -> tuple[ThreadedHTTPServer, int]:
     return server, port
 
 
-def run_e2e(screenshots_dir: Path | None = None) -> None:
+def run_e2e(screenshots_dir: Path | None = None, pages_dir: Path | None = None) -> None:
     if screenshots_dir is not None:
         screenshots_dir.mkdir(parents=True, exist_ok=True)
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
         site_dir = tmp_path / "_site"
+        temp_worktree: Path | None = None
 
-        subprocess.run(
-            [
-                sys.executable,
-                str(REPO_DIR / "scripts" / "build_site.py"),
-                "--pages-dir",
-                str(REPO_DIR / "pages"),
-                "--output-dir",
-                str(site_dir),
-                "--repo-url",
-                "https://github.com/hahaleyile/Web-Translate",
-            ],
-            cwd=REPO_DIR,
-            check=True,
-        )
+        if pages_dir is not None:
+            resolved_pages_dir = pages_dir
+        elif (REPO_DIR / "pages").is_dir():
+            resolved_pages_dir = REPO_DIR / "pages"
+        else:
+            temp_worktree = tmp_path / "pages_wt"
+            subprocess.run(
+                ["git", "worktree", "add", "--detach", str(temp_worktree), "origin/pages"],
+                cwd=REPO_DIR,
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            resolved_pages_dir = temp_worktree / "pages"
+
+        try:
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(REPO_DIR / "scripts" / "build_site.py"),
+                    "--pages-dir",
+                    str(resolved_pages_dir),
+                    "--output-dir",
+                    str(site_dir),
+                    "--repo-url",
+                    "https://github.com/hahaleyile/Web-Translate",
+                ],
+                cwd=REPO_DIR,
+                check=True,
+            )
+        finally:
+            if temp_worktree is not None:
+                subprocess.run(
+                    ["git", "worktree", "remove", "--force", str(temp_worktree)],
+                    cwd=REPO_DIR,
+                    check=False,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
 
         server, port = start_server(site_dir)
         base_url = f"http://127.0.0.1:{port}"
@@ -301,8 +327,12 @@ def run_e2e(screenshots_dir: Path | None = None) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run Playwright E2E tests for Web-Translate.")
     parser.add_argument("--screenshots-dir", help="Optional directory to save verification screenshots")
+    parser.add_argument("--pages-dir", help="Optional archived pages directory (default: local pages/ or origin/pages)")
     args = parser.parse_args()
-    run_e2e(Path(args.screenshots_dir).resolve() if args.screenshots_dir else None)
+    run_e2e(
+        Path(args.screenshots_dir).resolve() if args.screenshots_dir else None,
+        Path(args.pages_dir).resolve() if args.pages_dir else None,
+    )
 
 
 if __name__ == "__main__":

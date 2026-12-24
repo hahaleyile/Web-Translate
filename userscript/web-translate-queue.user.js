@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Web-Translate 一键投递翻译队列
 // @namespace    https://github.com/hahaleyile/Web-Translate
-// @version      1.0.0
-// @description  一键将当前网页投递到 hahaleyile/Web-Translate 的 GitHub Issues 翻译队列（支持书库/队列查重、标签、术语提示、备注与免 Token 预填兜底）
+// @version      1.1.0
+// @description  支持页面右键静默一键投递、Alt+右键菜单、Alt+Shift+S 静默快捷键与 Alt+Shift+T 详细弹窗，将当前网页或右键链接投递到 hahaleyile/Web-Translate 翻译队列
 // @author       hahaleyile
 // @match        *://*/*
 // @exclude      https://hahaleyile.github.io/Web-Translate/*
@@ -15,6 +15,7 @@
 // @downloadURL  https://raw.githubusercontent.com/hahaleyile/Web-Translate/main/userscript/web-translate-queue.user.js
 // @updateURL    https://raw.githubusercontent.com/hahaleyile/Web-Translate/main/userscript/web-translate-queue.user.js
 // @run-at       document-idle
+// @noframes
 // ==/UserScript==
 
 (function () {
@@ -28,6 +29,7 @@
     token: "wt_github_token",
     repo: "wt_github_repo",
     pagesBase: "wt_pages_base",
+    rightClickBar: "wt_right_click_bar",
   };
 
   const TRACKING_KEYS = new Set([
@@ -46,6 +48,8 @@
   let activeHost = null;
   let toastHost = null;
   let toastTimer = null;
+  let contextMenuHost = null;
+  let contextMenuTimer = null;
 
   // ---------------------------------------------------------------------------
   // Config & URL helpers
@@ -60,13 +64,22 @@
       .trim()
       .replace(/\/+$/, "");
     const token = (GM_getValue(STORE_KEYS.token, "") || "").trim();
-    return { repo: repo || DEFAULT_REPO, pagesBase: pagesBase || DEFAULT_PAGES_BASE, token };
+    const rightClickBar = GM_getValue(STORE_KEYS.rightClickBar, true) !== false;
+    return {
+      repo: repo || DEFAULT_REPO,
+      pagesBase: pagesBase || DEFAULT_PAGES_BASE,
+      token,
+      rightClickBar,
+    };
   }
 
-  function saveConfig({ repo, pagesBase, token }) {
+  function saveConfig({ repo, pagesBase, token, rightClickBar }) {
     GM_setValue(STORE_KEYS.repo, (repo || DEFAULT_REPO).trim());
     GM_setValue(STORE_KEYS.pagesBase, (pagesBase || DEFAULT_PAGES_BASE).trim().replace(/\/+$/, ""));
     GM_setValue(STORE_KEYS.token, (token || "").trim());
+    if (typeof rightClickBar === "boolean") {
+      GM_setValue(STORE_KEYS.rightClickBar, rightClickBar);
+    }
   }
 
   function cleanUrlForDisplay(rawUrl) {
@@ -157,6 +170,37 @@
     return [];
   }
 
+  async function fetchOpenQueueIssues(cfg) {
+    try {
+      const headers = {
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+      };
+      if (cfg.token) headers.Authorization = `Bearer ${cfg.token}`;
+      const res = await gmRequest({
+        url: `https://api.github.com/repos/${cfg.repo}/issues?state=open&per_page=100`,
+        headers,
+        timeout: 8000,
+      });
+      if (res.status >= 200 && res.status < 300) {
+        const list = JSON.parse(res.responseText);
+        if (Array.isArray(list)) {
+          return list.filter((it) => {
+            const labels = (it.labels || []).map((l) => (typeof l === "string" ? l : l.name));
+            return (
+              labels.includes("to-translate") ||
+              labels.includes("snapshot-ready") ||
+              labels.includes("in-review")
+            );
+          });
+        }
+      }
+    } catch {
+      // Non-fatal
+    }
+    return [];
+  }
+
   async function checkDuplicates(targetUrl, cfg) {
     const norm = normalizeUrl(targetUrl);
     const result = { archived: null, queued: null };
@@ -197,33 +241,6 @@
     }
 
     return result;
-  }
-
-  async function fetchOpenQueueIssues(cfg) {
-    try {
-      const headers = {
-        Accept: "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
-      };
-      if (cfg.token) headers.Authorization = `Bearer ${cfg.token}`;
-      const res = await gmRequest({
-        url: `https://api.github.com/repos/${cfg.repo}/issues?state=open&per_page=100`,
-        headers,
-        timeout: 8000,
-      });
-      if (res.status >= 200 && res.status < 300) {
-        const list = JSON.parse(res.responseText);
-        if (Array.isArray(list)) {
-          return list.filter((it) => {
-            const labels = (it.labels || []).map((l) => (typeof l === "string" ? l : l.name));
-            return labels.includes("to-translate") || labels.includes("in-review");
-          });
-        }
-      }
-    } catch {
-      // Non-fatal
-    }
-    return [];
   }
 
   // ---------------------------------------------------------------------------
@@ -343,7 +360,7 @@
         border-radius: 10px;
         padding: 11px 14px;
         box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
-        max-width: 380px;
+        max-width: 390px;
         display: flex;
         align-items: center;
         gap: 10px;
@@ -423,6 +440,7 @@
   }
 
   function createModalShell(titleText) {
+    closeContextMenu();
     closeModal();
     const host = document.createElement("div");
     host.id = "wt-queue-modal-host";
@@ -481,6 +499,24 @@
       .close-btn:hover { background: #e2e8f0; color: #0f172a; }
       .body { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; max-height: 75vh; overflow-y: auto; }
       .field { display: flex; flex-direction: column; gap: 5px; }
+      .check-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        font-size: 13px;
+        color: #1e293b;
+        line-height: 1.45;
+        cursor: pointer;
+        padding: 6px 8px;
+        border-radius: 8px;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+      }
+      .check-row input[type="checkbox"] {
+        width: auto;
+        margin-top: 2px;
+        cursor: pointer;
+      }
       label { font-size: 12.5px; font-weight: 600; color: #334155; }
       .hint { font-size: 11.5px; color: #64748b; }
       input, textarea {
@@ -628,6 +664,17 @@
     tokenInput.placeholder = "github_pat_...";
     tokenInput.autocomplete = "off";
 
+    const rcLabel = document.createElement("label");
+    rcLabel.className = "check-row";
+    const rcCheckbox = document.createElement("input");
+    rcCheckbox.type = "checkbox";
+    rcCheckbox.checked = cfg.rightClickBar;
+    const rcText = document.createElement("span");
+    rcText.textContent =
+      "普通右键页面时在光标旁显示「⚡ 静默投递」快捷条（不屏蔽浏览器原生右键菜单；关闭后仍可用 Alt+右键 或 Alt+Shift+S）";
+    rcLabel.appendChild(rcCheckbox);
+    rcLabel.appendChild(rcText);
+
     body.appendChild(
       makeField("目标 GitHub 仓库（owner/repo）", repoInput, "默认：hahaleyile/Web-Translate")
     );
@@ -641,6 +688,7 @@
         "仅保存在本地 Violentmonkey 扩展存储中；留空则可在投递弹窗使用「免 Token 跳转预填」"
       )
     );
+    body.appendChild(rcLabel);
 
     const actions = document.createElement("div");
     actions.className = "actions";
@@ -663,6 +711,7 @@
         repo: repoInput.value,
         pagesBase: pagesInput.value,
         token: tokenInput.value,
+        rightClickBar: rcCheckbox.checked,
       });
       showToast("✅ 配置已保存", { type: "success", duration: 2500 });
       if (returnToSubmit) openSubmitModal();
@@ -674,9 +723,9 @@
     footer.appendChild(actions);
   }
 
-  function openSubmitModal() {
+  function openSubmitModal({ initialUrl = "", initialTitle = "" } = {}) {
     const cfg = getConfig();
-    const cleanedUrl = cleanUrlForDisplay(window.location.href);
+    const cleanedUrl = cleanUrlForDisplay(initialUrl || window.location.href);
     const { body, footer } = createModalShell("📥 投递到 Web-Translate 翻译队列");
 
     const dupBanner = document.createElement("div");
@@ -689,7 +738,7 @@
 
     const titleInput = document.createElement("input");
     titleInput.type = "text";
-    titleInput.value = (document.title || "").trim();
+    titleInput.value = (initialTitle || document.title || "").trim();
 
     const urlInput = document.createElement("input");
     urlInput.type = "url";
@@ -808,14 +857,22 @@
     });
   }
 
-  async function quickSilentSubmit() {
+  async function quickSilentSubmit({ targetUrl = "", targetTitle = "" } = {}) {
+    closeContextMenu();
     const cfg = getConfig();
-    if (!cfg.token) {
-      openSubmitModal();
+    const cleanedUrl = cleanUrlForDisplay(targetUrl || window.location.href);
+    const resolvedTitle = (targetTitle || (targetUrl ? "" : document.title) || "").trim();
+
+    if (!/^https?:\/\//i.test(cleanedUrl)) {
+      showToast("❌ 当前地址不是有效的 http/https 网页链接", { type: "error", duration: 4000 });
       return;
     }
-    const cleanedUrl = cleanUrlForDisplay(window.location.href);
-    showToast("⏳ 正在查重并投递到翻译队列...", { type: "info", duration: 4000 });
+    if (!cfg.token) {
+      openSubmitModal({ initialUrl: cleanedUrl, initialTitle: resolvedTitle });
+      return;
+    }
+
+    showToast("⏳ 正在查重并静默投递到翻译队列...", { type: "info", duration: 4000 });
     try {
       const dup = await checkDuplicates(cleanedUrl, cfg);
       if (dup.archived) {
@@ -837,13 +894,13 @@
         return;
       }
       const created = await createQueueIssue(cfg, {
-        title: (document.title || "").trim(),
+        title: resolvedTitle || cleanedUrl,
         url: cleanedUrl,
         tags: "",
         glossary: "",
         note: "",
       });
-      showToast(`✅ 已加入翻译队列 #${created.number}`, {
+      showToast(`✅ 已静默加入翻译队列 #${created.number}`, {
         type: "success",
         linkUrl: created.htmlUrl,
         linkText: "查看 Issue ↗",
@@ -854,21 +911,274 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Register menu commands & Alt+Shift+T shortcut
+  // Page Right-Click Quick Bar (non-hijacking) & Alt+Right-Click Context Menu
+  // ---------------------------------------------------------------------------
+
+  function closeContextMenu() {
+    if (contextMenuTimer) {
+      clearTimeout(contextMenuTimer);
+      contextMenuTimer = null;
+    }
+    if (contextMenuHost) {
+      contextMenuHost.remove();
+      contextMenuHost = null;
+    }
+  }
+
+  function extractClickedLink(target) {
+    const el = target && target.nodeType === 3 ? target.parentElement : target;
+    if (!el || typeof el.closest !== "function") return null;
+    const anchor = el.closest("a[href]");
+    if (!anchor) return null;
+    try {
+      const resolved = new URL(anchor.getAttribute("href"), window.location.href);
+      if (resolved.protocol !== "http:" && resolved.protocol !== "https:") return null;
+      const cleanHref = cleanUrlForDisplay(resolved.toString());
+      if (normalizeUrl(cleanHref) === normalizeUrl(window.location.href)) return null;
+      const text = (anchor.innerText || anchor.getAttribute("title") || anchor.getAttribute("aria-label") || "")
+        .trim()
+        .replace(/\s+/g, " ");
+      return { url: cleanHref, title: text };
+    } catch {
+      return null;
+    }
+  }
+
+  function showPageContextMenu({ clientX, clientY, clickedLink, fullMenu = false }) {
+    closeContextMenu();
+
+    const host = document.createElement("div");
+    host.id = "wt-queue-context-host";
+    host.style.cssText =
+      "position:fixed;left:0;top:0;z-index:2147483647;pointer-events:auto;";
+    const shadow = host.attachShadow({ mode: "open" });
+
+    const style = document.createElement("style");
+    style.textContent = `
+      * { box-sizing: border-box; }
+      .bar {
+        position: fixed;
+        display: flex;
+        flex-direction: ${fullMenu ? "column" : "row"};
+        align-items: ${fullMenu ? "stretch" : "center"};
+        gap: ${fullMenu ? "2px" : "4px"};
+        padding: ${fullMenu ? "6px" : "4px 6px"};
+        background: rgba(15, 23, 42, 0.94);
+        color: #f8fafc;
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        border-radius: ${fullMenu ? "10px" : "999px"};
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+        backdrop-filter: blur(8px);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+        font-size: 12.5px;
+        user-select: none;
+        min-width: ${fullMenu ? "210px" : "auto"};
+      }
+      .menu-title {
+        font-size: 11px;
+        font-weight: 600;
+        color: #94a3b8;
+        padding: 4px 10px 5px;
+        border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+        margin-bottom: 3px;
+      }
+      button {
+        border: none;
+        background: transparent;
+        color: #f8fafc;
+        font-family: inherit;
+        font-size: 12.5px;
+        font-weight: 500;
+        padding: ${fullMenu ? "7px 10px" : "4px 9px"};
+        border-radius: ${fullMenu ? "6px" : "999px"};
+        cursor: pointer;
+        text-align: left;
+        white-space: nowrap;
+        display: flex;
+        align-items: center;
+        gap: 5px;
+      }
+      button:hover {
+        background: rgba(59, 130, 246, 0.28);
+        color: #ffffff;
+      }
+      button.primary {
+        background: ${fullMenu ? "transparent" : "rgba(37, 99, 235, 0.85)"};
+        font-weight: 600;
+      }
+      button.primary:hover {
+        background: ${fullMenu ? "rgba(59, 130, 246, 0.28)" : "#2563eb"};
+      }
+      .sep {
+        width: ${fullMenu ? "100%" : "1px"};
+        height: ${fullMenu ? "1px" : "14px"};
+        background: rgba(148, 163, 184, 0.28);
+        margin: ${fullMenu ? "3px 0" : "0 2px"};
+      }
+    `;
+
+    const bar = document.createElement("div");
+    bar.className = "bar";
+    // Prevent right-click/mousedown inside our menu from dismissing itself prematurely
+    bar.addEventListener("mousedown", (ev) => ev.stopPropagation());
+    bar.addEventListener("contextmenu", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+    });
+
+    if (fullMenu) {
+      const hdr = document.createElement("div");
+      hdr.className = "menu-title";
+      hdr.textContent = "Web-Translate 翻译队列";
+      bar.appendChild(hdr);
+    }
+
+    const silentBtn = document.createElement("button");
+    silentBtn.type = "button";
+    silentBtn.className = "primary";
+    silentBtn.textContent = fullMenu ? "⚡ 静默一键投递当前页" : "⚡ 静默投递";
+    silentBtn.addEventListener("click", () => quickSilentSubmit());
+    bar.appendChild(silentBtn);
+
+    if (clickedLink) {
+      const linkBtn = document.createElement("button");
+      linkBtn.type = "button";
+      linkBtn.textContent = fullMenu ? "🔗 静默投递此链接" : "🔗 投递此链接";
+      linkBtn.title = clickedLink.url;
+      linkBtn.addEventListener("click", () =>
+        quickSilentSubmit({ targetUrl: clickedLink.url, targetTitle: clickedLink.title })
+      );
+      bar.appendChild(linkBtn);
+    }
+
+    if (!fullMenu) {
+      const sep = document.createElement("span");
+      sep.className = "sep";
+      bar.appendChild(sep);
+    }
+
+    const modalBtn = document.createElement("button");
+    modalBtn.type = "button";
+    modalBtn.textContent = fullMenu ? "📥 弹窗投递（填标签/术语/备注）" : "📥 详细";
+    modalBtn.addEventListener("click", () => openSubmitModal());
+    bar.appendChild(modalBtn);
+
+    if (fullMenu) {
+      const sep2 = document.createElement("span");
+      sep2.className = "sep";
+      bar.appendChild(sep2);
+
+      const cfgBtn = document.createElement("button");
+      cfgBtn.type = "button";
+      cfgBtn.textContent = "⚙️ 配置 Token / 仓库 / 右键菜单";
+      cfgBtn.addEventListener("click", () => openSettingsModal(false));
+      bar.appendChild(cfgBtn);
+    }
+
+    shadow.appendChild(style);
+    shadow.appendChild(bar);
+    document.documentElement.appendChild(host);
+    contextMenuHost = host;
+
+    // Position cleanly: non-hijacking quick bar sits slightly above cursor so it never covers browser's native right-click menu
+    const rect = bar.getBoundingClientRect();
+    const pad = 8;
+    let left = fullMenu ? clientX + 2 : clientX - 8;
+    let top = fullMenu ? clientY + 2 : clientY - rect.height - 12;
+
+    if (left + rect.width + pad > window.innerWidth) {
+      left = Math.max(pad, window.innerWidth - rect.width - pad);
+    }
+    if (left < pad) left = pad;
+    if (top < pad) {
+      top = fullMenu ? pad : Math.min(window.innerHeight - rect.height - pad, clientY + 14);
+    }
+    if (top + rect.height + pad > window.innerHeight) {
+      top = Math.max(pad, window.innerHeight - rect.height - pad);
+    }
+
+    bar.style.left = `${Math.round(left)}px`;
+    bar.style.top = `${Math.round(top)}px`;
+
+    contextMenuTimer = setTimeout(closeContextMenu, fullMenu ? 12000 : 6500);
+  }
+
+  document.addEventListener(
+    "contextmenu",
+    (e) => {
+      if (activeHost) return;
+      const target = e.target;
+      const tag = (target && target.tagName) || "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || (target && target.isContentEditable)) {
+        return;
+      }
+
+      const clickedLink = extractClickedLink(target);
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        // Alt + Right-Click opens full custom Web-Translate context menu
+        e.preventDefault();
+        showPageContextMenu({
+          clientX: e.clientX,
+          clientY: e.clientY,
+          clickedLink,
+          fullMenu: true,
+        });
+        return;
+      }
+
+      const cfg = getConfig();
+      if (!cfg.rightClickBar) return;
+      // Normal right-click: NEVER block browser native context menu; float a quick silent-submit pill above cursor
+      showPageContextMenu({
+        clientX: e.clientX,
+        clientY: e.clientY,
+        clickedLink,
+        fullMenu: false,
+      });
+    },
+    true
+  );
+
+  window.addEventListener(
+    "mousedown",
+    (ev) => {
+      if (!contextMenuHost) return;
+      const path = typeof ev.composedPath === "function" ? ev.composedPath() : [];
+      if (ev.target === contextMenuHost || path.includes(contextMenuHost)) return;
+      closeContextMenu();
+    },
+    true
+  );
+  window.addEventListener("scroll", () => closeContextMenu(), true);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) closeContextMenu();
+  });
+
+  // ---------------------------------------------------------------------------
+  // Register menu commands & keyboard shortcuts
   // ---------------------------------------------------------------------------
 
   if (typeof GM_registerMenuCommand === "function") {
-    GM_registerMenuCommand("📥 投递当前页到翻译队列 (Alt+Shift+T)", openSubmitModal);
-    GM_registerMenuCommand("⚡ 静默一键投递（跳过弹窗）", quickSilentSubmit);
-    GM_registerMenuCommand("⚙️ 配置 GitHub Token / 仓库", () => openSettingsModal(false));
+    GM_registerMenuCommand("⚡ 静默一键投递当前页 (Alt+Shift+S)", () => quickSilentSubmit());
+    GM_registerMenuCommand("📥 弹窗投递（填标签/术语/备注） (Alt+Shift+T)", () => openSubmitModal());
+    GM_registerMenuCommand("⚙️ 配置 GitHub Token / 仓库 / 右键菜单", () => openSettingsModal(false));
   }
 
   window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      closeContextMenu();
+      return;
+    }
     if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey) return;
-    if (e.code !== "KeyT") return;
     const tag = (e.target && e.target.tagName) || "";
     if (tag === "INPUT" || tag === "TEXTAREA" || (e.target && e.target.isContentEditable)) return;
-    e.preventDefault();
-    openSubmitModal();
+
+    if (e.code === "KeyS") {
+      e.preventDefault();
+      quickSilentSubmit();
+    } else if (e.code === "KeyT") {
+      e.preventDefault();
+      openSubmitModal();
+    }
   });
 })();

@@ -148,37 +148,53 @@ Inspect `$WORK/shots/desktop_top.png`, `desktop_mid.png`, and `mobile_top.png`
 with `view_file` and verify `external_* == 0`, `blank_placeholder_images == 0`,
 `audit.passed == true`, `browser_errors == []`, and `interactive_checks` all `true`.
 
-### 7. Publish to GitHub Pages (`hahaleyile/Web-Translate`) & Present to User
+### 7. Publish to GitHub Pages (`hahaleyile/Web-Translate`, `pages` branch) & Present to User
+
+> **Branch Architecture**: `main` stores **functional code only** (`scripts/`,
+> `web/`, `patches/`, `vendor/`, `.github/`); all archived bilingual pages live
+> on the dedicated orphan **`pages`** branch (`pages/<slug>/{index.html,meta.json}`).
+> Never commit archived `pages/` files to `main`.
 
 1. Check GitHub connectivity with `gh auth status`.
    - If the `github` plugin is not connected in the current conversation, deliver
      the local standalone HTML artifact AND show `<plugin-card catalog-id="github"></plugin-card>`
      so the user can connect GitHub if they want it pushed to Pages.
 2. When GitHub is connected:
-   - Pull latest `main` in `$REPO` (`git pull --rebase origin main`).
-   - Run `publish` and validate the Pages build locally:
+   - Keep `$REPO` on `main` and check out the `pages` archive branch in a clean
+     temporary git worktree:
+     ```bash
+     git -C "$REPO" fetch origin "+refs/heads/main:refs/remotes/origin/main" "+refs/heads/pages:refs/remotes/origin/pages"
+     git -C "$REPO" pull --rebase origin main
+     PAGES_WT="$WORK/pages_wt"
+     git -C "$REPO" worktree remove --force "$PAGES_WT" 2>/dev/null || rm -rf "$PAGES_WT"
+     git -C "$REPO" worktree add -B pages "$PAGES_WT" origin/pages
+     ```
+   - Run `publish` into `$PAGES_WT` and validate the combined Pages build locally:
      ```bash
      python3 "$REPO/scripts/bilingual_web.py" publish "$WORK/bilingual.html" \
        --translations "$WORK/translated.json" \
-       --repo-dir "$REPO" \
+       --repo-dir "$PAGES_WT" \
        --pages-base-url "https://hahaleyile.github.io/Web-Translate"
 
      python3 "$REPO/scripts/build_site.py" \
-       --pages-dir "$REPO/pages" \
+       --pages-dir "$PAGES_WT/pages" \
        --output-dir "$WORK/_site_check" \
        --repo-url "https://github.com/hahaleyile/Web-Translate"
      ```
-   - Commit `pages/<slug>/` and push to `main`:
+   - Commit `pages/<slug>/` on the `pages` branch, push to `origin pages`, and
+     clean up the worktree:
      ```bash
-     git -C "$REPO" add pages/
-     git -C "$REPO" commit -m "Add bilingual page: <title_en>"
-     git -C "$REPO" push origin main
+     git -C "$PAGES_WT" add pages/
+     git -C "$PAGES_WT" commit -m "Add bilingual page: <title_en>"
+     git -C "$PAGES_WT" push origin pages
+     git -C "$REPO" worktree remove --force "$PAGES_WT"
      ```
-     (If direct push to `main` is blocked by branch protection/policy, push a
-     feature branch and open a PR with `gh pr create`.)
-   - Wait briefly and check the CI/CD Pages deployment status:
+     (If direct push to `pages` is blocked, push a feature branch off
+     `origin/pages` and open a PR with `gh pr create --base pages`.)
+   - Pushing to `pages` triggers `Pages Branch Updated` → `Deploy Bilingual Pages to GitHub Pages`
+     on `main`. Check deployment status with:
      ```bash
-     gh run list -R hahaleyile/Web-Translate --limit 3 \
+     gh run list -R hahaleyile/Web-Translate --limit 4 \
        --json databaseId,workflowName,status,conclusion,url
      ```
    - Create an actionable `.url.json` artifact (`UserFacing: true`) pointing to
@@ -195,43 +211,54 @@ When running as a scheduled cloud automation against the GitHub Issues queue
 (see `docs/automation-setup.md`), GitHub Actions (`Capture Queue Snapshot`)
 handles public-internet `single-file-cli` capture only and stages raw
 `.wt_capture/issue-<N>/{snapshot.html,request.json}` on branch
-`translate/issue-<N>` (swapping `to-translate` -> `snapshot-ready`), so the
-unattended agent needs **zero outbound internet outside `github.com`**:
+`translate/issue-<N>` (branched off **`pages`**), swapping `to-translate` ->
+`snapshot-ready`, so the unattended agent needs **zero outbound internet
+outside `github.com`**:
 
-1. Bootstrap `bs4` + `html5lib` offline if missing (no `pypi.org` or `npmjs.org`
-   needed; `make_soup` uses `lxml` -> `html5lib` -> `html.parser`, so omitted
+1. Sync `main` & `origin/pages` and bootstrap `bs4` + `html5lib` offline if
+   missing (`make_soup` uses `lxml` -> `html5lib` -> `html.parser`, so omitted
    HTML5 closing tags like `<th>A<th>B</tr>` parse identically to Chrome):
    ```bash
+   git fetch origin "+refs/heads/main:refs/remotes/origin/main" "+refs/heads/pages:refs/remotes/origin/pages"
+   git checkout main && git pull --rebase origin main
    python3 -c "import bs4, html5lib" 2>/dev/null || \
      pip install -q --no-index --find-links "$REPO/vendor/wheels" \
        beautifulsoup4 soupsieve typing-extensions html5lib webencodings six
    ```
-2. Fetch open `snapshot-ready` issues and plan a deduplicated FIFO batch:
+2. Mount a read-only worktree of `origin/pages` at `/tmp/wt_pages_base`, fetch
+   open `snapshot-ready` issues, and plan a deduplicated FIFO batch:
    ```bash
+   git worktree add --detach /tmp/wt_pages_base origin/pages
    gh issue list -R hahaleyile/Web-Translate --label snapshot-ready --state open \
      --limit 50 --json number,title,body,url > "$WORK/issues.json"
    python3 "$REPO/scripts/bilingual_web.py" queue \
-     --issues-json "$WORK/issues.json" --pages-dir "$REPO/pages" --limit 3
+     --issues-json "$WORK/issues.json" --pages-dir /tmp/wt_pages_base/pages --limit 3
    ```
 3. Close already-archived duplicates (commenting their live Pages URL and
    swapping `snapshot-ready` -> `published`).
 4. For each pending issue `#N`:
-   - Fetch and check out `translate/issue-<N>` with an explicit refspec
-     (`git fetch origin "+refs/heads/translate/issue-<N>:refs/remotes/origin/translate/issue-<N>"`)
-     and `git rebase origin/main`.
-   - Read `.wt_capture/issue-<N>/request.json` and run **Step 2 (`extract`)**
-     directly on `.wt_capture/issue-<N>/snapshot.html` (inspecting DOM, tuning
-     `--selector`, or adding a new `patches/<site>.wpatch` if extraction needs
-     site-specific cleanup), followed by Steps 3–6 (Pass 1/2/3 `audit --strict`,
-     `inject`, offline Playwright `verify`, and `publish` to `pages/<slug>/`).
-   - Remove staging files (`git rm -rf .wt_capture`), validate with
-     `bilingual_web.py check-pages --pages-dir "$REPO/pages" --changed-from origin/main --strict`
-     and `build_site.py`, push `translate/issue-<N>`, open a PR with
-     `--label auto-merge` and `Closes #<N>`, and swap `snapshot-ready` -> `in-review`.
-5. GitHub Actions (`PR Quality Gate`) automatically merges high-confidence PRs
-   (0 errors, 0 warnings) and deploys Pages via `workflow_run`, while labeling
-   PRs with soft warnings (unseen domain without `.wpatch`, new `.wpatch`, `> 3 MB`)
-   as `needs-review` and moving the linked Project #3 card to `Manual Review`.
+   - Keep `$REPO` on `main` and check out `translate/issue-<N>` in a separate
+     worktree `/tmp/wt_branch_<N>` rebased onto `origin/pages`:
+     ```bash
+     git fetch origin "+refs/heads/translate/issue-<N>:refs/remotes/origin/translate/issue-<N>"
+     git worktree add -B "translate/issue-<N>" "/tmp/wt_branch_<N>" "origin/translate/issue-<N>"
+     git -C "/tmp/wt_branch_<N>" rebase origin/pages
+     ```
+   - Read `/tmp/wt_branch_<N>/.wt_capture/issue-<N>/request.json` and run
+     **Step 2 (`extract`)** on `snapshot.html`, followed by Steps 3–6 (Pass
+     1/2/3 `audit --strict`, `inject`, offline Playwright `verify`, and
+     `publish --repo-dir /tmp/wt_branch_<N>`).
+   - Remove staging files (`git -C /tmp/wt_branch_<N> rm -rf .wt_capture`),
+     validate with
+     `bilingual_web.py check-pages --pages-dir /tmp/wt_branch_<N>/pages --changed-from origin/pages --patches-dir "$REPO/patches" --strict`
+     and `build_site.py`, push `translate/issue-<N>`, open a PR targeting
+     **`--base pages`** with `--label auto-merge` and `Closes #<N>`, swap
+     `snapshot-ready` -> `in-review`, and remove the temporary worktree.
+5. GitHub Actions (`Pages PR Quality Gate` -> `content-gate-reusable.yml@main`)
+   automatically merges high-confidence PRs (0 errors, 0 warnings) into `pages`,
+   explicitly closes linked issues (`published` -> Project #3 `Done`), and
+   triggers `deploy-pages.yml` on `main`. PRs with soft warnings are labeled
+   `needs-review` and moved to `Manual Review`.
 6. On unrecoverable extraction/snapshot failures, do not push low-quality pages;
    comment diagnostic details on `#N`, swap `snapshot-ready` -> `needs-manual`,
    and move on to the next issue.

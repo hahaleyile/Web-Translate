@@ -17,16 +17,19 @@
    - **层级多标签（`父分类/子分类`）**：一篇文章可同时归属多个层级路径（如 `PL/类型论`、`工具/Agda`），书库左侧边栏自动渲染为可折叠的树形目录并按父节点聚合统计去重文章数，支持新建、前缀批量重命名与删除。
    - **个人备注与全文检索**：每篇文章支持写入阅读心得与关键摘录，卡片直接展示备注预览，搜索框同时检索标题、摘要、域名、收藏分类与个人备注。
    - **零登录离线存储 + JSON 迁移**：数据保存在浏览器 `localStorage`（书库首页与所有文章阅读页同源实时同步），支持一键 **导出 JSON** 与 **导入 JSON（智能合并 / 完全替换）**。
-6. **CI/CD 自动构建与发布**：每次向 `main` 推送或通过 PR 合并新的 `pages/<slug>/{index.html,meta.json}`，GitHub Actions（[deploy-pages.yml](.github/workflows/deploy-pages.yml)）自动调用 `scripts/build_site.py` 重建书库首页、为所有历史与新增页面注入内嵌收藏条并部署到 GitHub Pages。
-7. **自动化翻译队列、Violentmonkey 一键投递与 PR 分级门禁**：
-   - **一键投递脚本（[`userscript/web-translate-queue.user.js`](userscript/web-translate-queue.user.js)）**：在任意网页按 `Alt+Shift+T` 或点击菜单静默投递至 GitHub Issues（自动打标 `to-translate`，带书库/队列双查重与免 Token 预填表单兜底）。
-   - **PR 质量门禁与分级自动合并（[pr-check.yml](.github/workflows/pr-check.yml)）**：每个归档 PR 自动运行单元测试、`check-pages` 离线自包含与去重质检、`build_site.py` 全站构建验证，并发表固定格式质检报告；高置信度页面（0 错误 0 告警且为已知域名或命中 `.wpatch`）自动 Squash 合并并触发 Pages 部署，新域名/大文件/代码改动则自动打 `needs-review` 标签保留人工审核。
+6. **双分支解耦 + CI/CD 自动构建与发布**：
+   - **`main` 分支**：仅存放功能性代码、前端源码、`.wpatch` 补丁、离线依赖与工作流，历史永远干净、克隆体积极小；
+   - **`pages` 分支（独立 orphan 分支）**：专门存放归档双语网页 `pages/<slug>/{index.html,meta.json}`；
+   - 无论 `main` 更新代码还是 `pages` 合入新文章，GitHub Actions（[deploy-pages.yml](.github/workflows/deploy-pages.yml)）都会自动拼合「`main` 代码 + `pages` 内容」，调用 `scripts/build_site.py` 重建书库首页、注入内嵌收藏条并部署到 GitHub Pages。
+7. **自动化翻译队列、Violentmonkey 右键静默投递与 PR 分级门禁**：
+   - **一键投递脚本（[`userscript/web-translate-queue.user.js`](userscript/web-translate-queue.user.js) `v1.1.0`）**：支持**页面普通右键快捷条（`⚡ 静默投递` / `🔗 投递此链接`，不屏蔽浏览器原生右键菜单）**、`Alt + 右键` 专属菜单、`Alt + Shift + S` 静默快捷键与 `Alt + Shift + T` 详细弹窗，内置书库/队列双查重与免 Token 预填表单兜底。
+   - **两段式零外网云端闭环**：公网 GitHub Actions（[capture-snapshot.yml](.github/workflows/capture-snapshot.yml)）仅负责多策略抓原始快照并基于 `pages` 切出暂存分支；Antigravity 云端 `/automation` 离线装入 [`vendor/wheels/`](vendor/wheels/)（含 `bs4` + `html5lib`）完成 `extract` 到 `publish` 提 PR 到 `pages`；门禁（[content-gate-reusable.yml](.github/workflows/content-gate-reusable.yml)）高置信度自动合并、显式关单并推进看板至 `Done`，新域名/大文件则标 `needs-review` 移入 `Manual Review`。
    - 详细配置与 Antigravity `/automation` 定时巡检 Prompt 见 [docs/automation-setup.md](docs/automation-setup.md)。
 
-## 目录结构
+## 目录结构（`main` 纯代码分支）
 
 ```text
-Web-Translate/
+Web-Translate/ (main)
 ├── .agents/
 │   ├── environment.json                # Antigravity Remote Agents 离线 wheel 初始化配置
 │   └── skills/bilingual-webpage/
@@ -34,23 +37,20 @@ Web-Translate/
 ├── .github/
 │   ├── ISSUE_TEMPLATE/translate.yml    # GitHub Issue 表单模板（自动带 to-translate 标签）
 │   └── workflows/
-│       ├── capture-snapshot.yml        # 多策略抓网页快照（仅 capture，不跑 extract）
-│       ├── pr-check.yml                # PR 质量门禁、质检评论报告与分级自动合并
+│       ├── capture-snapshot.yml        # 多策略抓网页快照（仅 capture，基于 pages 切分支）
+│       ├── content-gate-reusable.yml   # 可复用内容门禁（供 pages 分支 PR 质检、自动合并与关单）
+│       ├── pr-check.yml                # main 代码 PR 检查（单测、全站构建与防 pages/ 泄漏守卫）
 │       ├── project-board-sync.yml      # GitHub Projects v2 看板列（Manual Review 等）自动同步
-│       └── deploy-pages.yml            # GitHub Pages CI/CD（push 与自动合并后自动部署）
+│       └── deploy-pages.yml            # GitHub Pages CI/CD（拼合 main 代码 + pages 归档部署）
 ├── docs/
 │   └── automation-setup.md             # 看板、Violentmonkey 与 /automation 定时巡检配置指南
 ├── userscript/
-│   └── web-translate-queue.user.js     # Violentmonkey 浏览器一键投递翻译队列脚本
+│   └── web-translate-queue.user.js     # Violentmonkey 浏览器右键静默一键投递脚本 (v1.1.0)
 ├── vendor/
 │   └── wheels/                         # 纯 Python 离线依赖包（bs4/soupsieve/html5lib 等，约 364 KB）
 ├── patches/                            # 类 CSS 站点补丁 DSL 规则目录（按 URL 自动匹配）
 │   ├── wikipedia.wpatch                # Wikipedia：筹款弹窗、惰性 MathML、导航盒、引用与文献正体
 │   └── stackexchange.wpatch            # Stack Exchange / Stack Overflow / MathOverflow 多容器问答
-├── pages/
-│   └── <slug>/
-│       ├── index.html                  # 自包含双语单文件网页
-│       └── meta.json                   # 标题、原链接、摘要、标签与统计元数据
 ├── web/                                # 原生模块化前端源码（零前端打包器）
 │   ├── shared/
 │   │   └── bookmark_store.js           # 书库首页与阅读页共用的 localStorage 状态存储
@@ -72,9 +72,13 @@ Web-Translate/
 │       └── translate.py / audit.py / inject.py / verify.py / publish.py / queue_check.py
 ├── tests/
 │   ├── test_pipeline_unit.py           # 流水线、.wpatch DSL、质检队列与站点构建单元测试
-│   └── test_bookmarks_e2e.py           # Playwright 全流程收藏/分类树/备份 E2E 测试
+│   └── test_bookmarks_e2e.py           # Playwright 全流程收藏/分类树/备份 E2E 测试（自动读取 pages 分支）
 ├── package.json
 └── requirements.txt
+
+# 独立 orphan 分支 `pages`：
+# ├── pages/<slug>/{index.html,meta.json}     # 全部已归档的双语静态网页
+# └── .github/workflows/{pages-pr-gate,pages-updated}.yml  # 薄壳转发器，复用 main 逻辑
 ```
 
 ## 快速使用
@@ -105,12 +109,15 @@ python3 scripts/bilingual_web.py audit work/translated.json --strict
 # 5. 注入双语排版与悬浮阅读条（自动追加补丁中的 @inject-css）
 python3 scripts/bilingual_web.py inject work/marked.html work/translated.json -o work/bilingual.html
 
-# 6. 归档到 pages/ 并本地验证站点构建
-python3 scripts/bilingual_web.py publish work/bilingual.html --translations work/translated.json --repo-dir .
-python3 scripts/build_site.py --pages-dir pages --output-dir _site --repo-url "https://github.com/hahaleyile/Web-Translate"
+# 6. 通过 worktree 归档到独立的 `pages` 分支并本地验证站点构建（不污染 main）
+git fetch origin "+refs/heads/pages:refs/remotes/origin/pages"
+git worktree add -B pages /tmp/wt_pages origin/pages
+python3 scripts/bilingual_web.py publish work/bilingual.html --translations work/translated.json --repo-dir /tmp/wt_pages
+python3 scripts/build_site.py --pages-dir /tmp/wt_pages/pages --output-dir _site --repo-url "https://github.com/hahaleyile/Web-Translate"
 
-# 7. 提交并推送至 main，自动运行单元测试并部署 GitHub Pages
-git add pages/ && git commit -m "Add bilingual page: <title>" && git push origin main
+# 7. 提交并推送至 `pages` 分支，自动触发 GitHub Pages 构建上线
+git -C /tmp/wt_pages add pages/ && git -C /tmp/wt_pages commit -m "Add bilingual page: <title>" && git -C /tmp/wt_pages push origin pages
+git worktree remove --force /tmp/wt_pages
 ```
 
 ### 运行测试
