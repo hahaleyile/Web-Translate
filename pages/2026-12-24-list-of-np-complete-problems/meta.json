@@ -1,0 +1,18 @@
+{
+  "slug": "2026-12-24-list-of-np-complete-problems",
+  "title_en": "List of NP-complete problems",
+  "title_zh": "NP-完全问题列表",
+  "source_url": "https://en.wikipedia.org/wiki/List_of_NP-complete_problems",
+  "source_domain": "en.wikipedia.org",
+  "domain": "计算复杂性理论 / 图论与组合优化（Computational Complexity & Combinatorial Optimization）",
+  "summary": "本文是计算复杂性理论中常见 NP-完全问题的分类清单（以判定问题形式表述），按领域分为五大类：图与超图（涵盖团、顶点覆盖、支配集、图着色、哈密顿路径、图划分、树宽、路宽、斯坦纳树、子式检测等）、数学规划（如整数规划、背包问题、装箱问题、划分问题、子集和问题、旅行商问题及各类调度问题）、形式语言与字符串处理（如最长公共子序列、最短公共超序列、有界波斯特对应问题）、博弈与谜题（如数独、扫雷、俄罗斯方块、魔方、数回、数墙、空当接龙等），以及其他问题（如布尔可满足性问题 SAT/3SAT、精确覆盖、集合覆盖、数据库历史可串行化、二元二次不定方程可解性与三维伊辛模型），并附完整引注与经典参考文献。",
+  "tags": [
+    "Computational Complexity",
+    "NP-Completeness",
+    "Combinatorial Optimization",
+    "Wikipedia"
+  ],
+  "saved_at": "2026-12-24T11:56:01Z",
+  "block_count": 219,
+  "glossary_count": 66
+}
