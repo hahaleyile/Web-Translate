@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Web-Translate 翻译队列</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="icons/icon32.png" alt="" width="20" height="20" class="brand-icon" />
+      <h1>Web-Translate</h1>
+    </div>
+    <nav class="tabs" role="tablist">
+      <button type="button" class="tab active" id="tab-submit" role="tab" aria-selected="true">投递</button>
+      <button type="button" class="tab" id="tab-settings" role="tab" aria-selected="false">配置</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- Submit View -->
+    <section id="view-submit" class="view active">
+      <div id="dup-banner" class="banner" role="status"></div>
+      <div id="submit-status" class="banner" role="alert"></div>
+
+      <div class="field">
+        <label for="input-title">文章标题</label>
+        <input id="input-title" type="text" placeholder="页面标题" />
+      </div>
+
+      <div class="field">
+        <label for="input-url">网页 URL（已自动清理追踪参数）</label>
+        <input id="input-url" type="url" placeholder="https://..." />
+      </div>
+
+      <div class="field">
+        <label for="input-tags">期望标签（可选）</label>
+        <input id="input-tags" type="text" placeholder="如：数理逻辑, 模态逻辑（逗号分隔）" />
+      </div>
+
+      <div class="field">
+        <label for="input-glossary">术语提示（可选）</label>
+        <textarea id="input-glossary" rows="2" placeholder="如：Kripke frame -> 克里普克框架（每行一条）"></textarea>
+      </div>
+
+      <div class="field">
+        <label for="input-note">备注（可选）</label>
+        <textarea id="input-note" rows="2" placeholder="可选：背景说明或重点关注区域"></textarea>
+      </div>
+
+      <div class="footer-row">
+        <a id="link-library" class="text-link" href="https://hahaleyile.github.io/Web-Translate/" target="_blank" rel="noopener noreferrer">📚 打开书库 ↗</a>
+        <div class="btn-group">
+          <button type="button" id="btn-fallback" class="btn btn-secondary">GitHub 表单 ↗</button>
+          <button type="button" id="btn-submit" class="btn btn-primary">提交到队列</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Settings View -->
+    <section id="view-settings" class="view">
+      <div id="settings-status" class="banner" role="status"></div>
+
+      <div class="field">
+        <label for="cfg-repo">目标 GitHub 仓库（owner/repo）</label>
+        <input id="cfg-repo" type="text" placeholder="hahaleyile/Web-Translate" />
+      </div>
+
+      <div class="field">
+        <label for="cfg-pages">GitHub Pages 地址（用于查重）</label>
+        <input id="cfg-pages" type="url" placeholder="https://hahaleyile.github.io/Web-Translate" />
+      </div>
+
+      <div class="field">
+        <label for="cfg-token">Fine-Grained PAT（仅需单仓 Issues: Read and write）</label>
+        <div class="password-wrap">
+          <input id="cfg-token" type="password" autocomplete="off" placeholder="github_pat_..." />
+          <button type="button" id="btn-toggle-token" class="icon-btn" title="显示/隐藏 Token">👁</button>
+        </div>
+        <div class="hint">仅保存在浏览器本地 storage，不上传任何第三方服务器。</div>
+      </div>
+
+      <label class="check-row">
+        <input id="cfg-notif" type="checkbox" checked />
+        <span>静默投递后显示桌面通知（关闭后仅在扩展图标上用角标提示 ✓ / 已存 / !）</span>
+      </label>
+
+      <div class="shortcut-box">
+        <div><strong>原生右键一级菜单</strong>：在正文右键投递当前页，在超链接右键直接投递该链接</div>
+        <div><strong>快捷键</strong>：<code>Alt+Shift+S</code> 静默投递 · <code>Alt+Shift+T</code> 打开本弹窗</div>
+        <button type="button" id="btn-shortcuts" class="text-link">自定义浏览器快捷键 ↗</button>
+      </div>
+
+      <div class="footer-row">
+        <span></span>
+        <div class="btn-group">
+          <button type="button" id="btn-save-cfg" class="btn btn-primary">保存配置</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,55 @@
+{
+  "manifest_version": 3,
+  "name": "Web-Translate 翻译队列",
+  "short_name": "Web-Translate",
+  "version": "1.0.0",
+  "description": "浏览器原生一级右键菜单，静默一键投递当前网页或链接到 hahaleyile/Web-Translate 双语翻译队列。",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "permissions": [
+    "contextMenus",
+    "storage",
+    "notifications",
+    "activeTab"
+  ],
+  "host_permissions": [
+    "https://api.github.com/*",
+    "https://hahaleyile.github.io/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Web-Translate 翻译队列",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "options_ui": {
+    "page": "popup.html",
+    "open_in_tab": false
+  },
+  "commands": {
+    "silent-submit-current": {
+      "suggested_key": {
+        "default": "Alt+Shift+S"
+      },
+      "description": "静默一键投递当前网页到翻译队列"
+    },
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+T"
+      },
+      "description": "打开 Web-Translate 详细投递弹窗"
+    }
+  }
+}

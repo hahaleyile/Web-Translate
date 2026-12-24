@@ -5,7 +5,7 @@
 ## 整体流程（代码 `main` 与归档 `pages` 双分支解耦）
 
 ```text
-浏览网页 ──▶ Violentmonkey 一键投递（页面右键「⚡ 静默投递」/ Alt+右键 / Alt+Shift+S / Alt+Shift+T）
+浏览网页 ──▶ 浏览器一键投递（Chrome MV3 扩展原生右键一级菜单 / Violentmonkey v1.2.0 / Alt+Shift+S）
                 │  POST /repos/hahaleyile/Web-Translate/issues (label: to-translate)
                 ▼
      GitHub Actions: Capture Queue Snapshot（在 main 运行，仅做多策略 capture，不跑 extract）
@@ -32,28 +32,46 @@
 
 ---
 
-## 第一步：安装 Violentmonkey 一键投递脚本（`v1.1.0`）
+## 第一步：安装一键投递客户端（二选一）
+
+两种方式共用同一枚最小权限的 GitHub **Fine-Grained Personal Access Token**：
+- 打开 GitHub → **Settings** → **Developer settings** → **Personal access tokens** → **Fine-grained tokens** → **Generate new token**。
+- **Repository access**：选择 **Only select repositories** → 仅勾选 `hahaleyile/Web-Translate`。
+- **Permissions → Repository permissions**：
+  - **Issues**：`Read and write`
+  - **Metadata**：`Read-only`（自动勾选）
+  - 其他全部保持 `No access`。
+- 生成后复制 `github_pat_...`（仅保存在浏览器本地扩展存储，不上传第三方）。
+
+### 方式 A（推荐）：Chrome / Edge MV3 原生扩展（右键菜单一级入口）
+
+无需依赖油猴，直接像 `SingleFile` / `Save to Zotero` 一样出现在**浏览器原生右键菜单一级**（零子菜单折叠、零双菜单冲突）：
+
+1. 获取本仓库中的 [`extension/`](../extension/) 目录（例如 `git clone --depth=1 https://github.com/hahaleyile/Web-Translate.git` 后保留本地路径，或在 GitHub 下载仓库 ZIP 解压出 `extension/` 文件夹放到固定位置）。
+2. 在 Chrome / Edge / Brave 打开 `chrome://extensions/`（Edge 为 `edge://extensions/`）。
+3. 打开右上角 **开发者模式（Developer mode）**。
+4. 点击 **加载已解压的扩展程序（Load unpacked）**，选中 `extension/` 文件夹即可完成安装。
+5. 点击浏览器右上角扩展图标 → 切到 **配置** 页粘贴 Fine-Grained PAT 并保存。
+
+**交互方式**：
+- **原生右键一级入口**：
+  - 在网页正文/空白处右键 → 点 **`静默投递当前页到 Web-Translate`**；
+  - 在任意超链接上右键 → 点 **`静默投递此链接到 Web-Translate`**（无需先打开链接）；
+  - 后台自动清理追踪参数、对照书库和待翻译队列查重，通过扩展角标（`✓` / `已存` / `队列` / `!`）与可点击的桌面通知反馈结果（可在配置页关闭桌面通知，仅保留角标静默提示）。
+- **工具栏 Popup**：点击扩展图标可打开详细投递窗（填写 `期望标签`、`术语提示`、`备注`，或点击 `免 Token 预填 ↗`）。
+- **浏览器原生快捷键**：`Alt + Shift + S` 静默一键投递当前页，`Alt + Shift + T` 打开详细弹窗（可在 `chrome://extensions/shortcuts` 自定义）。
+
+### 方式 B（轻量备选）：Violentmonkey 油猴脚本（`v1.2.0`）
+
+适合不方便加载本地扩展的设备，零页面弹窗干扰：
 
 1. 在浏览器中安装 [Violentmonkey（暴力猴）](https://violentmonkey.github.io/) 扩展。
-2. 点击下方原始链接直接触发 Violentmonkey 安装/更新界面：
+2. 点击下方原始链接直接安装/更新：
    - **一键安装 / 更新链接**：https://raw.githubusercontent.com/hahaleyile/Web-Translate/main/userscript/web-translate-queue.user.js
-3. 为实现**一键静默投递**（不跳转页面、直接后台创建 Issue），创建一个最小权限的 **Fine-Grained Personal Access Token**：
-   - 打开 GitHub → **Settings** → **Developer settings** → **Personal access tokens** → **Fine-grained tokens** → **Generate new token**。
-   - **Repository access**：选择 **Only select repositories** → 仅勾选 `hahaleyile/Web-Translate`。
-   - **Permissions → Repository permissions**：
-     - **Issues**：`Read and write`
-     - **Metadata**：`Read-only`（自动勾选）
-     - 其他全部保持 `No access`。
-   - 生成后复制 `github_pat_...`。
-4. 在任意网页按 **`Alt + Shift + T`**（或点 Violentmonkey 扩展图标 → `⚙️ 配置 GitHub Token / 仓库`），粘贴 Token 并保存即可。
-5. **（推荐）开启 Violentmonkey 原生页面右键菜单**：在 Violentmonkey `v2.48+` 中打开 **设置（Settings）→ 弹出菜单（Popup）**，勾选 **`Show script commands in page menu`**（默认关闭）。开启后，页面原生右键菜单里会自动出现 `Violentmonkey → Web-Translate 一键投递翻译队列 → ⚡ 静默一键投递当前页`，与浏览器原生菜单完全融合、绝不弹出第二个菜单。
+3. 按 **`Alt + Shift + T`**（或点 Violentmonkey 图标 → `⚙️ 配置 GitHub Token / 仓库`），粘贴 Token 并保存。
+4. **可选开启 Violentmonkey 原生右键菜单**（`v2.48+`）：在 Violentmonkey **设置 → 弹出菜单（Popup）** 勾选 **`Show script commands in page menu`**，即可在原生右键菜单的 `Violentmonkey → Web-Translate` 中触发 `⚡ 静默一键投递当前页`；或直接按 **`Alt + Shift + S`** 静默投递。
 
-> **免 Token 兜底**：如果暂不配置 Token，按 `Alt + Shift + T` 依然可以打开悬浮窗并点击「免 Token 预填提交 ↗」，自动跳转到预填好标题、清洗后 URL、标签和备注的 GitHub Issue 表单页。
-
-### 常用投递方式
-- **原生右键菜单 / 扩展菜单**：在浏览器右键菜单（需开启上述 Violentmonkey 设置，Tampermonkey/ScriptCat 也原生支持）或工具栏 Violentmonkey 菜单中点击 **`⚡ 静默一键投递当前页`**，后台自动清理追踪参数、对照书库与队列查重并入队。
-- **快捷键**：**`Alt + Shift + S`** 静默一键投递当前页；**`Alt + Shift + T`** 打开悬浮弹窗，可填写可选的 `期望标签`、`术语提示`、`备注`。
-- **手动网页提交**：直接打开 https://github.com/hahaleyile/Web-Translate/issues/new/choose 选择「网页双语翻译请求」模板。
+> **手动网页兜底**：无需安装任何插件，也可直接打开 https://github.com/hahaleyile/Web-Translate/issues/new/choose 选择「网页双语翻译请求」模板提交。
 
 ---
 

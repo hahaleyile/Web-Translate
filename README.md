@@ -21,8 +21,8 @@
    - **`main` 分支**：仅存放功能性代码、前端源码、`.wpatch` 补丁、离线依赖与工作流，历史永远干净、克隆体积极小；
    - **`pages` 分支（独立 orphan 分支）**：专门存放归档双语网页 `pages/<slug>/{index.html,meta.json}`；
    - 无论 `main` 更新代码还是 `pages` 合入新文章，GitHub Actions（[deploy-pages.yml](.github/workflows/deploy-pages.yml)）都会自动拼合「`main` 代码 + `pages` 内容」，调用 `scripts/build_site.py` 重建书库首页、注入内嵌收藏条并部署到 GitHub Pages。
-7. **自动化翻译队列、Violentmonkey 一键静默投递与 PR 分级门禁**：
-   - **一键投递脚本（[`userscript/web-translate-queue.user.js`](userscript/web-translate-queue.user.js) `v1.2.0`）**：零页面弹窗干扰，通过 Violentmonkey 原生右键/扩展菜单（`v2.48+` 勾选 `Show script commands in page menu`）或 **`Alt + Shift + S`** 静默一键入队，**`Alt + Shift + T`** 打开详细弹窗，内置书库/队列双查重与免 Token 预填表单兜底。
+7. **自动化翻译队列、原生右键一级投递与 PR 分级门禁**：
+   - **Chrome / Edge MV3 原生扩展（[`extension/`](extension/) `v1.0.0`，推荐）**：在浏览器原生右键菜单直接提供**一级入口**（正文右键投当前页、链接右键直投该链接，零子菜单/零双菜单冲突），支持扩展角标与可点击通知反馈、工具栏详细弹窗与 `Alt + Shift + S/T` 原生快捷键；同时保留极简 Violentmonkey 油猴脚本（[`userscript/web-translate-queue.user.js`](userscript/web-translate-queue.user.js) `v1.2.0`）作轻量备选。
    - **两段式零外网云端闭环**：公网 GitHub Actions（[capture-snapshot.yml](.github/workflows/capture-snapshot.yml)）仅负责多策略抓原始快照并基于 `pages` 切出暂存分支；Antigravity 云端 `/automation` 离线装入 [`vendor/wheels/`](vendor/wheels/)（含 `bs4` + `html5lib`）完成 `extract` 到 `publish` 提 PR 到 `pages`；门禁（[content-gate-reusable.yml](.github/workflows/content-gate-reusable.yml)）高置信度自动合并、显式关单并推进看板至 `Done`，新域名/大文件则标 `needs-review` 移入 `Manual Review`。
    - 详细配置与 Antigravity `/automation` 定时巡检 Prompt 见 [docs/automation-setup.md](docs/automation-setup.md)。
 
@@ -43,9 +43,14 @@ Web-Translate/ (main)
 │       ├── project-board-sync.yml      # GitHub Projects v2 看板列（Manual Review 等）自动同步
 │       └── deploy-pages.yml            # GitHub Pages CI/CD（拼合 main 代码 + pages 归档部署）
 ├── docs/
-│   └── automation-setup.md             # 看板、Violentmonkey 与 /automation 定时巡检配置指南
+│   └── automation-setup.md             # 扩展安装、看板、Violentmonkey 与 /automation 定时巡检指南
+├── extension/                          # Chrome / Edge MV3 原生扩展（右键一级菜单静默投递，零依赖）
+│   ├── manifest.json / background.js
+│   ├── popup.html / popup.css / popup.js
+│   ├── lib/queue_core.js
+│   └── icons/icon{16,32,48,128}.png
 ├── userscript/
-│   └── web-translate-queue.user.js     # Violentmonkey 静默一键投递脚本 (v1.2.0)
+│   └── web-translate-queue.user.js     # Violentmonkey 静默一键投递脚本 (v1.2.0，轻量备选)
 ├── vendor/
 │   └── wheels/                         # 纯 Python 离线依赖包（bs4/soupsieve/html5lib 等，约 364 KB）
 ├── patches/                            # 类 CSS 站点补丁 DSL 规则目录（按 URL 自动匹配）
