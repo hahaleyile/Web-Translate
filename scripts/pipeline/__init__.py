@@ -3,10 +3,12 @@
 from .audit import cmd_audit, compile_term_pattern, run_audit
 from .capture import cmd_capture, find_chrome_executable
 from .context import (
+    HTML_PARSER,
     build_document_plain_text,
     build_headings_outline,
     default_translation_context,
     load_custom_glossary,
+    make_soup,
     merge_translation_context,
     sample_text_for_planning,
     strip_html_tags,
@@ -52,6 +54,7 @@ from .verify import cmd_verify
 
 __all__ = [
     "ExtractPatchContext",
+    "HTML_PARSER",
     "PatchSyntaxError",
     "SitePatch",
     "build_batch_system_prompt",
@@ -80,6 +83,7 @@ __all__ = [
     "load_custom_glossary",
     "load_patches",
     "load_wpatch_file",
+    "make_soup",
     "match_patches",
     "merge_translation_context",
     "normalize_url",

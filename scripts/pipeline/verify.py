@@ -7,15 +7,14 @@ import json
 from pathlib import Path
 from typing import Any
 
-from bs4 import BeautifulSoup
-
 from .audit import run_audit
+from .context import make_soup
 
 
 def cmd_verify(args: argparse.Namespace) -> None:
     html_path = Path(args.input).resolve()
     html = html_path.read_text(encoding="utf-8")
-    soup = BeautifulSoup(html, "lxml")
+    soup = make_soup(html)
 
     trans_nodes = soup.select(".bi-trans")
     orig_nodes = soup.select(".bi-orig")

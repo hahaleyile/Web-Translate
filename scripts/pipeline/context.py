@@ -2,11 +2,24 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
+import os
 from pathlib import Path
 from typing import Any
 
 from bs4 import BeautifulSoup
+
+HTML_PARSER: str = (
+    os.environ.get("WT_HTML_PARSER", "").strip()
+    or ("lxml" if importlib.util.find_spec("lxml") is not None else "html.parser")
+)
+
+
+def make_soup(markup: str, parser: str | None = None) -> BeautifulSoup:
+    """Create a BeautifulSoup tree using `lxml` when installed, else stdlib `html.parser`."""
+    chosen = parser or os.environ.get("WT_HTML_PARSER", "").strip() or HTML_PARSER
+    return BeautifulSoup(markup, chosen)
 
 
 def default_translation_context() -> dict[str, Any]:
@@ -21,7 +34,7 @@ def default_translation_context() -> dict[str, Any]:
 
 
 def strip_html_tags(html: str) -> str:
-    return BeautifulSoup(f"<span>{html}</span>", "lxml").get_text(" ", strip=True)
+    return make_soup(f"<span>{html}</span>").get_text(" ", strip=True)
 
 
 def load_custom_glossary(path: str) -> dict[str, Any]:

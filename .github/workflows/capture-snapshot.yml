@@ -1,0 +1,238 @@
+name: Capture Queue Snapshot
+
+on:
+  issues:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: "Queue Issue number to capture (e.g. 1)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: "capture-issue-${{ github.event.issue.number || inputs.issue_number }}"
+  cancel-in-progress: false
+
+jobs:
+  capture:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'to-translate'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main branch
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install capture dependencies
+        run: |
+          npm install --no-audit --no-fund
+          pip install -q -r requirements.txt
+
+      - name: Parse Issue and check duplicates
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROJECT_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
+        run: |
+          issue_json=$(gh issue view "$ISSUE_NUMBER" --repo "$REPO" --json number,title,body,url,state,labels)
+          state=$(echo "$issue_json" | jq -r '.state')
+          if [ "$state" != "OPEN" ]; then
+            echo "Issue #$ISSUE_NUMBER is $state; skipping snapshot capture."
+            echo "action=skip" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "[$issue_json]" > /tmp/single_issue.json
+          python3 scripts/bilingual_web.py queue \
+            --issues-json /tmp/single_issue.json \
+            --pages-dir pages \
+            --limit 1 > /tmp/queue_plan.json
+
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          from pathlib import Path
+
+          plan = json.loads(Path("/tmp/queue_plan.json").read_text(encoding="utf-8"))
+          if plan["duplicates"]:
+              item = plan["duplicates"][0]
+              Path("/tmp/request.json").write_text(json.dumps(item, ensure_ascii=False, indent=2), encoding="utf-8")
+              print("action=duplicate")
+              print(f"existing_live_url={item.get('existing_live_url', '')}")
+              print(f"existing_slug={item.get('existing_slug', '')}")
+          elif plan["invalid"]:
+              item = plan["invalid"][0]
+              Path("/tmp/request.json").write_text(json.dumps(item, ensure_ascii=False, indent=2), encoding="utf-8")
+              print("action=invalid")
+          elif plan["pending"]:
+              item = plan["pending"][0]
+              Path("/tmp/request.json").write_text(json.dumps(item, ensure_ascii=False, indent=2), encoding="utf-8")
+              print("action=capture")
+              print(f"target_url={item['url']}")
+          else:
+              print("action=skip")
+          PY
+
+      - name: Handle duplicate or invalid Issue
+        if: steps.plan.outputs.action == 'duplicate' || steps.plan.outputs.action == 'invalid'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROJECT_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
+          ACTION: ${{ steps.plan.outputs.action }}
+          EXISTING_URL: ${{ steps.plan.outputs.existing_live_url }}
+          EXISTING_SLUG: ${{ steps.plan.outputs.existing_slug }}
+        run: |
+          if [ "$ACTION" = "duplicate" ]; then
+            gh issue comment "$ISSUE_NUMBER" --repo "$REPO" --body "✅ 该网页已归档至双语书库（\`${EXISTING_SLUG}\`）：${EXISTING_URL} ，自动关闭本请求。"
+            gh issue edit "$ISSUE_NUMBER" --repo "$REPO" --remove-label "to-translate" --add-label "published" || true
+            gh issue close "$ISSUE_NUMBER" --repo "$REPO"
+          else
+            gh issue comment "$ISSUE_NUMBER" --repo "$REPO" --body "⚠️ 未在 Issue 正文中解析到有效的 \`http://\` 或 \`https://\` 网页链接，已转交人工处理。"
+            gh issue edit "$ISSUE_NUMBER" --repo "$REPO" --remove-label "to-translate" --add-label "needs-manual" || true
+            python3 scripts/sync_project_status.py \
+              --project-owner "$OWNER" \
+              --project-number 3 \
+              --repository "$REPO" \
+              --status "Manual Review" \
+              --issue "$ISSUE_NUMBER" \
+              --optional || true
+          fi
+
+      - name: Capture raw HTML snapshot (no extract)
+        id: capture
+        if: steps.plan.outputs.action == 'capture'
+        continue-on-error: true
+        env:
+          TARGET_URL: ${{ steps.plan.outputs.target_url }}
+        run: |
+          python3 scripts/capture_issue_snapshot.py \
+            "$TARGET_URL" \
+            -o /tmp/wt_snapshot.html \
+            --report-out /tmp/capture_report.json
+
+      - name: Publish staging snapshot branch or mark needs-manual
+        if: steps.plan.outputs.action == 'capture'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROJECT_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
+          CAPTURE_OUTCOME: ${{ steps.capture.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ "$CAPTURE_OUTCOME" != "success" ] || [ ! -f /tmp/wt_snapshot.html ]; then
+            python3 - <<'PY' > /tmp/fail_comment.md
+          import json, os
+          from pathlib import Path
+
+          rp = Path("/tmp/capture_report.json")
+          rep = json.loads(rp.read_text(encoding="utf-8")) if rp.is_file() else {}
+          reason = rep.get("failure_reason") or "single-file-cli 抓取失败"
+          title = rep.get("title") or "(空)"
+          size_kb = rep.get("size_kb", 0)
+          text_chars = rep.get("text_chars", 0)
+          attempts = rep.get("attempts") or []
+          run_url = os.environ.get("RUN_URL", "")
+
+          lines = [
+              "### ⚠️ 自动抓取网页快照失败，已转交人工处理 (`needs-manual`)",
+              "",
+              f"- **原因**：{reason}",
+              f"- **捕获标题**：`{title}`",
+              f"- **快照体积 / 可见字符**：{size_kb} KB / {text_chars} 字符",
+              f"- **尝试策略数**：{len(attempts)} 次（[查看 Actions 日志]({run_url})）",
+              "",
+              "**建议处理方式**：",
+              "1. 若为反爬挑战或需登录站点，可用浏览器 SingleFile 插件手动保存完整 HTML 后通过交互式对话归档；",
+              "2. 若为临时网络抖动，可重新触发 `Capture Queue Snapshot` 工作流重试。",
+          ]
+          print("\n".join(lines))
+          PY
+            gh issue comment "$ISSUE_NUMBER" --repo "$REPO" --body-file /tmp/fail_comment.md
+            gh issue edit "$ISSUE_NUMBER" --repo "$REPO" --remove-label "to-translate" --add-label "needs-manual" || true
+            python3 scripts/sync_project_status.py \
+              --project-owner "$OWNER" \
+              --project-number 3 \
+              --repository "$REPO" \
+              --status "Manual Review" \
+              --issue "$ISSUE_NUMBER" \
+              --optional || true
+            exit 0
+          fi
+
+          branch="translate/issue-${ISSUE_NUMBER}"
+          stage_dir=".wt_capture/issue-${ISSUE_NUMBER}"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$branch" origin/main
+
+          mkdir -p "$stage_dir"
+          cp /tmp/wt_snapshot.html "${stage_dir}/snapshot.html"
+
+          python3 - <<'PY' > "${stage_dir}/request.json"
+          import json
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          req = json.loads(Path("/tmp/request.json").read_text(encoding="utf-8"))
+          rep = json.loads(Path("/tmp/capture_report.json").read_text(encoding="utf-8"))
+          req["captured_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+          req["snapshot_path"] = f".wt_capture/issue-{req['issue_number']}/snapshot.html"
+          req["snapshot_title"] = rep.get("title", "")
+          req["snapshot_size_kb"] = rep.get("size_kb", 0)
+          req["snapshot_text_chars"] = rep.get("text_chars", 0)
+          req["matched_patches"] = rep.get("matched_patches", [])
+          print(json.dumps(req, ensure_ascii=False, indent=2))
+          PY
+
+          git add "$stage_dir"
+          git commit -m "chore(capture): stage snapshot for issue #${ISSUE_NUMBER}"
+          git push --force-with-lease origin "$branch" || git push --force origin "$branch"
+
+          gh issue edit "$ISSUE_NUMBER" --repo "$REPO" \
+            --remove-label "to-translate" \
+            --remove-label "needs-manual" \
+            --add-label "snapshot-ready" || true
+
+          python3 - <<'PY' > /tmp/ok_comment.md
+          import json, os
+          from pathlib import Path
+
+          rep = json.loads(Path("/tmp/capture_report.json").read_text(encoding="utf-8"))
+          num = os.environ["ISSUE_NUMBER"]
+          branch = f"translate/issue-{num}"
+          patches = ", ".join(rep.get("matched_patches") or []) or "通用提取（待 Agent 评估）"
+          print(
+              f"📸 **网页快照已抓取就绪**（等待定时翻译代理执行 `extract` + 三阶段双语翻译）\n\n"
+              f"- **暂存分支**：`{branch}`\n"
+              f"- **快照路径**：`.wt_capture/issue-{num}/snapshot.html`（{rep.get('size_kb', 0)} KB · 约 {rep.get('text_chars', 0)} 字符）\n"
+              f"- **页面标题**：{rep.get('title') or '-'}\n"
+              f"- **预设补丁匹配**：`{patches}`\n"
+          )
+          PY
+          gh issue comment "$ISSUE_NUMBER" --repo "$REPO" --body-file /tmp/ok_comment.md

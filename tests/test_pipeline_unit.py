@@ -27,6 +27,7 @@ from pipeline import (  # noqa: E402
     cmd_translate_api,
     is_pure_formula_block,
     load_patches,
+    make_soup,
     match_patches,
     merge_translation_context,
     normalize_url,
@@ -425,15 +426,13 @@ class TestPatchDSL(unittest.TestCase):
         self.assertIn('content: "}"', patch.inject_css)
 
         # Verify DOM actions execute cleanly on a sample document
-        from bs4 import BeautifulSoup
         from pipeline.patch_dsl import run_extract_patches, run_inject_patches
 
-        soup = BeautifulSoup(
+        soup = make_soup(
             '<div class="collapse hidden"></div>'
             '<img loading="lazy" src="a.png">'
             '<span class="hidden-math" style="display:none; color:red"><em>x</em></span>'
-            '<div class="popup">Subscribe</div>',
-            "lxml",
+            '<div class="popup">Subscribe</div>'
         )
         run_extract_patches(soup, "https://docs.example.org/docs/intro", [patch])
         div = soup.find("div", class_="collapse")
@@ -549,12 +548,10 @@ class TestPatchDSL(unittest.TestCase):
             self.assertIn("Site Patch CSS", final_html)
 
     def test_pure_formula_detector(self) -> None:
-        from bs4 import BeautifulSoup
-
-        pure = BeautifulSoup("<dd>∀<i>x</i> ¬¬φ(<i>x</i>) → ¬¬∀<i>x</i> φ(<i>x</i>)</dd>", "lxml").find("dd")
+        pure = make_soup("<dd>∀<i>x</i> ¬¬φ(<i>x</i>) → ¬¬∀<i>x</i> φ(<i>x</i>)</dd>").find("dd")
         self.assertTrue(is_pure_formula_block(list(pure.children)))
 
-        prose = BeautifulSoup("<li>(φ ∨ θ)<sup>N</sup> is ¬(¬φ<sup>N</sup> ∧ ¬θ<sup>N</sup>)</li>", "lxml").find("li")
+        prose = make_soup("<li>(φ ∨ θ)<sup>N</sup> is ¬(¬φ<sup>N</sup> ∧ ¬θ<sup>N</sup>)</li>").find("li")
         self.assertFalse(is_pure_formula_block(list(prose.children)))
 
     def test_cmd_patches_cli_output(self) -> None:
@@ -864,6 +861,76 @@ class TestProjectBoardSync(unittest.TestCase):
         finally:
             if old is not None:
                 os.environ["TEST_EMPTY_PROJECT_TOKEN"] = old
+
+
+class TestSnapshotCapture(unittest.TestCase):
+    def test_staging_leftover_blocks_pr_check(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            pages_dir = Path(tmp) / "pages"
+            pages_dir.mkdir()
+            rep = run_check_pages(
+                pages_dir,
+                slugs=[],
+                changed_files=[".wt_capture/issue-1/snapshot.html"],
+            )
+            self.assertFalse(rep["passed"])
+            self.assertTrue(any(e["code"] == "staging_leftover" for e in rep["errors"]))
+
+    def test_inspect_captured_snapshot_detects_bot_wall_and_accepts_article(self) -> None:
+        import capture_issue_snapshot as cis
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p_cf = Path(tmp) / "cf.html"
+            padding = "<!-- pad -->" * 400
+            p_cf.write_text(
+                f"<!doctype html><html><head><title>Just a moment...</title></head>"
+                f"<body>{padding}<p>Enable JavaScript and cookies to continue.</p></body></html>",
+                encoding="utf-8",
+            )
+            rep_cf = cis.inspect_captured_snapshot(p_cf)
+            self.assertFalse(rep_cf["ok"])
+            self.assertIn("反爬", rep_cf["reason"])
+
+            # Long genuine article discussing 404 / Cloudflare should NOT false-positive
+            p_ok = Path(tmp) / "wiki.html"
+            prose = "Kripke semantics is a formal semantics for non-classical logic systems. " * 60
+            p_ok.write_text(
+                f"<!doctype html><html><head><title>Kripke semantics - Wikipedia</title></head>"
+                f"<body><article><h1>Kripke semantics</h1><p>{prose}</p></article></body></html>",
+                encoding="utf-8",
+            )
+            rep_ok = cis.inspect_captured_snapshot(p_ok)
+            self.assertTrue(rep_ok["ok"], rep_ok)
+            self.assertEqual(rep_ok["title"], "Kripke semantics - Wikipedia")
+
+    def test_capture_with_retries_escalates_to_network_idle(self) -> None:
+        import capture_issue_snapshot as cis
+
+        calls: list[tuple[int, str]] = []
+
+        def fake_runner(url, out_path, *, wait_delay, wait_until, user_agent):
+            calls.append((wait_delay, wait_until))
+            if len(calls) == 1:
+                out_path.write_text("<html><head><title>Loading...</title></head><body>Hi</body></html>", encoding="utf-8")
+                return 0, "ok"
+            body = "Substantial rendered technical article content. " * 120
+            out_path.write_text(
+                f"<html><head><title>Kripke semantics</title></head><body><main>{body}</main></body></html>",
+                encoding="utf-8",
+            )
+            return 0, "ok"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_html = Path(tmp) / "snapshot.html"
+            rep = cis.capture_with_retries(
+                "https://en.wikipedia.org/wiki/Kripke_semantics",
+                out_html,
+                runner=fake_runner,
+            )
+            self.assertTrue(rep["ok"], rep)
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(calls[0], (2500, "load"))
+            self.assertEqual(calls[1], (5000, "networkIdle"))
 
 
 if __name__ == "__main__":

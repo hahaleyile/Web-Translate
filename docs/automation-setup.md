@@ -8,24 +8,23 @@
 浏览网页 ──▶ Violentmonkey 一键投递（Alt+Shift+T / 静默投递）
                 │  POST /repos/hahaleyile/Web-Translate/issues (label: to-translate)
                 ▼
-     GitHub Issues + Projects 看板
-     ┌──────────────────┬──────────────────┬──────────────────┬────────────────────┐
-     │ 📥 待翻译         │ 👀 待审核         │ ✅ 已上线         │ ⚠️ 需人工处理       │
-     │ (to-translate)   │ (in-review)      │ (closed/published)│ (needs-manual)     │
-     └────────┬─────────┴────────▲─────────┴────────▲─────────┴─────────▲──────────┘
-              │                  │                  │                   │
-   Antigravity /automation 定时拉取                 │           登录墙/防爬/异常熔断
-   (FIFO, 每次最多 3 篇 + URL 去重)                 │           (评论报错 + 贴标签)
-              │                                     │
-              ▼                                     │
-   单篇独立分支 translate/issue-<N>-<slug>           │
-   提交 PR（带 auto-merge 标签 + Closes #<N>）───────┤
-              │                                     │
-              ▼                                     │
-   GitHub Actions: PR Quality Gate (~20s)           │
-   ├─ ❌ 阻塞错误（外链/空白图/元数据缺漏/单测失败）─┴── 阻止合并，等待修复
-   ├─ 🟡 软告警（新域名无 .wpatch / >3MB / 改动代码）── 标 needs-review，保留人工点击 Merge
-   └─ 🟢 高置信度（0 错误 · 0 告警 · 已知域名或命中补丁）── 自动 Squash 合并 ──▶ 触发 Pages 上线 + 关闭 Issue
+     GitHub Actions: Capture Queue Snapshot（有公网，仅做多策略 capture，不跑 extract）
+     ├─ 查重已归档 → 自动评论链接并关单 (published)
+     ├─ 抓取失败（登录墙/反爬/空页）→ 标 needs-manual → 看板自动移至 Manual Review
+     └─ 成功 → 推原始 snapshot.html 到临时分支 translate/issue-<N>/.wt_capture/
+               并将 Issue 换标为 snapshot-ready
+                │
+                ▼
+     Antigravity 云端 /automation（零外网依赖，仅访问 github.com + 本地离线 vendor/wheels）
+     ├─ 检出 translate/issue-<N>，亲自执行 extract（可按 DOM 调 --selector 或补 .wpatch）
+     ├─ Pass 1 术语锁定 → Pass 2 精翻 → Pass 3 audit --strict → inject → Playwright verify → publish
+     └─ 清理 .wt_capture/ → 提 PR（auto-merge + Closes #<N>）→ Issue 换标 in-review（进 In Progress）
+                │
+                ▼
+     GitHub Actions: PR Quality Gate (~20s)
+     ├─ ❌ 阻塞错误（外链/空白图/残留 .wt_capture/单测失败）── 阻止合并
+     ├─ 🟡 软告警（新域名无 .wpatch / >3MB / 改动代码）── 标 needs-review → 看板自动移至 Manual Review
+     └─ 🟢 高置信度（0 错误 · 0 告警 · 已知域名或命中补丁）── 自动 Squash 合并 ──▶ 部署 Pages + 关单进 Done
 ```
 
 ---
@@ -90,59 +89,80 @@
 
 ## 第四步：配置 Antigravity `/automation` 定时巡检
 
-1. 在 Antigravity 中打开（或创建）关联了 `hahaleyile/Web-Translate` 仓库和 **GitHub 插件** 的 Project。
-   - **重要（云端 Remote Agents 网络与环境配置）**：
-     - 仓库已内置 [`.agents/environment.json`](../.agents/environment.json)，新启动的云端 VM 会在初始化阶段自动执行 `npm install --no-audit --no-fund && pip install -q -r requirements.txt`。
-     - 在非 **Turbo** 模式下（例如 **Request Review**），Antigravity 云端 VM 默认会阻断除已连接插件（`github.com`）与白名单外的全部外网请求，导致无法安装依赖或抓取外部目标网页。请确认 **Settings → Permissions → Remote**（以及该 Project 的 **Project Settings → Permissions**）设为 **Turbo（Always proceed）**；如果希望保留严格白名单模式，则需在 Network Access Rules (`read_url`) 中放行 `registry.npmjs.org`、`pypi.org`、`files.pythonhosted.org` 及目标站点域名，或者改用 **Antigravity 桌面 App 本地 `/automation`**（直接使用本机网络与本地环境，无需反复冷启动装包）。
+> **为什么拆成两段（Actions 只抓快照，AGY 负责 `extract` 到 `publish`）？**
+> Antigravity Cloud Remote Automations 默认禁止向未登记的外部域名发起 HTTP/HTTPS 出站请求（仅放行已连接的 `github.com`），因此由拥有完整公网的 [`.github/workflows/capture-snapshot.yml`](../.github/workflows/capture-snapshot.yml) 专门负责多策略抓取原始 `snapshot.html` 并推到临时分支 `translate/issue-<N>`，同时仓库内置 228 KB 纯 Python 离线包 [`vendor/wheels/`](../vendor/wheels/)（含 `bs4`/`soupsieve`/`typing-extensions`，无 `lxml` 时自动回退 Python 标准库 `html.parser`）。
+> 这样 AGY 云端 `/automation` **全程只需访问 `github.com`**、**0 外网白名单维护**，同时保留了 AGY 亲自执行 `extract`、现场分析 DOM、调 `--selector` 甚至编写新 `.wpatch` 与本地 Playwright 截图验证的全部容错能力。
+
+1. 在 Antigravity 中打开（或创建）关联了 `hahaleyile/Web-Translate` 仓库和 **GitHub 插件** 的 Project（仓库已内置 [`.agents/environment.json`](../.agents/environment.json) 自动从 `vendor/wheels/` 离线安装依赖）。
 2. 新建一个 `/automation`（建议频率：**每 6 小时** 或 **每日 2 次**，例如 `0 9,21 * * *`，时区 `CRON_TZ=Asia/Shanghai`）。
-3. **先手动试跑一次（Test Run）** 以便验证外网抓取与工具权限。
+3. **先手动试跑一次（Test Run）** 确认权限与流程通畅。
 4. 将下方完整 Prompt 直接复制粘贴到 Automation 指令框中：
 
 ````markdown
 你是 `hahaleyile/Web-Translate` 仓库的定期双语网页归档自动化代理。请先阅读工作区技能 `.agents/skills/bilingual-webpage/SKILL.md` 并严格遵守其中的三阶段翻译、术语锁定与验证规范。
 
+说明：GitHub Actions (`Capture Queue Snapshot`) 已在公网环境完成网页抓取，并将原始 `snapshot.html` 与 `request.json` 暂存在独立分支 `translate/issue-<N>` 的 `.wt_capture/issue-<N>/` 目录中，同时将 Issue 标签从 `to-translate` 改为 `snapshot-ready`。本任务全程无需访问除 `github.com` 外的任何外网，也无需运行 `npm install` 或联网 `pip install`。
+
 请按以下步骤执行本次队列巡检：
 
-1. **同步主干并读取待翻译队列**
-   - 切换到 `main` 分支并执行 `git pull --rebase origin main`。
-   - 确保依赖已安装（若缺少 `node_modules/single-file-cli` 或 `bs4`/`lxml`，执行 `npm install && pip install -q -r requirements.txt`）。
-   - 使用 `gh` 拉取队列：
+1. **同步主干并离线安装 Python 依赖**
+   - 切换到 `main` 分支并执行 `git fetch origin && git checkout main && git pull --rebase origin main`。
+   - 检查 `bs4` 是否可用；若未安装，执行**纯离线安装**（0 外网请求，约 0.5 秒）：
      ```bash
-     gh issue list -R hahaleyile/Web-Translate --label to-translate --state open --limit 50 --json number,title,body,url > /tmp/wt_issues.json
+     python3 -c "import bs4" 2>/dev/null || pip install -q --no-index --find-links vendor/wheels beautifulsoup4 soupsieve typing-extensions
+     ```
+   - 拉取已备好快照的待翻译队列（FIFO 顺序，每次最多处理 3 篇）：
+     ```bash
+     gh issue list -R hahaleyile/Web-Translate --label snapshot-ready --state open --limit 50 --json number,title,body,url > /tmp/wt_issues.json
      python3 scripts/bilingual_web.py queue --issues-json /tmp/wt_issues.json --pages-dir pages --limit 3
      ```
-   - 若 `pending_count == 0` 且 `duplicate_count == 0` 且 `invalid_count == 0`，直接结束并简要汇报“队列为空”。
+   - 若 `pending_count == 0` 且 `duplicate_count == 0`，直接结束并简要汇报“当前无 `snapshot-ready` 待处理任务”。
 
-2. **先清理重复与无效 Issue**
-   - 对 `duplicates` 中已归档的 Issue：在 Issue 下评论现有在线阅读链接（`existing_live_url`），移除 `to-translate`、加上 `published` 标签并关闭该 Issue。
+2. **清理重复 Issue**
+   - 对 `duplicates` 中已归档的 Issue：评论现有在线阅读链接（`existing_live_url`），移除 `snapshot-ready`、加上 `published` 标签并关闭该 Issue。
    - 对 `duplicates` 中队列内重复的 Issue：评论指出重复的早期 Issue 编号并关闭。
-   - 对 `invalid` Issue：评论提示未解析到有效 http/https 链接，移除 `to-translate` 并加上 `needs-manual` 标签。
 
-3. **逐篇处理 `pending` 中的网页（最多 3 篇，每篇独立分支与独立 PR）**
-   对每条待处理任务（记 Issue 编号为 `N`，目标链接为 `URL`，用户可选提示为 `tags` / `glossary_hint` / `note`）：
-   - 先回到最新 `main` 并新建独立分支：`git checkout -B translate/issue-<N>-<short-slug> origin/main`。
-   - 按 `bilingual-webpage` 技能完成全流程：
-     1. `capture`（抓取纯 HTML；若目标返回登录墙/403/反爬/空正文，跳过推送，直接熔断处理）。
-     2. `extract`（若 Issue 提供了 `glossary_hint`，整理为临时 JSON 并通过 `--glossary` 传入）。
-     3. Pass 1 全文通读与术语锁定（尊重用户 `glossary_hint` 与 `note`）→ Pass 2 上下文感知翻译 → Pass 3 `audit --strict` 必须通过。
-     4. `inject` → `verify`（检查 `external_* == 0`、`blank_placeholder_images == 0`、`audit.passed == true`、`browser_errors == []`；如可能同时核对截图）。
-     5. `publish` 到 `pages/<slug>/`（如 Issue 提供了 `tags`，通过 `--tags` 传入）。
-     6. 本地门禁自检：
+3. **逐篇处理 `pending` 中的快照（最多 3 篇，每篇独立分支与独立 PR）**
+   对每条任务（记 Issue 编号为 `N`）：
+   - 检出 Actions 预备好的暂存分支并变基到最新 `origin/main`：
+     ```bash
+     git fetch origin "translate/issue-${N}"
+     git checkout -B "translate/issue-${N}" "origin/translate/issue-${N}"
+     git rebase origin/main
+     ```
+   - 读取 `.wt_capture/issue-${N}/request.json`（获取 `url`、`tags`、`glossary_hint`、`note`）并确认 `.wt_capture/issue-${N}/snapshot.html` 存在。
+   - 在 `/tmp/wt_work_${N}` 中完成全流程：
+     1. **`extract`（你来掌控 DOM 质量）**：
+        - 运行 `python3 scripts/bilingual_web.py extract ".wt_capture/issue-${N}/snapshot.html" --source-url "<url>" -o "$WORK/blocks.json" --marked-html "$WORK/marked.html"`（若 `request.json` 含 `glossary_hint`，先写为临时 JSON 通过 `--glossary` 传入）。
+        - 仔细检查抽出的 `block_count` 和开头/结尾段落：若新站点默认选择器漏掉正文、混入导航/侧栏或弹窗噪点，你可以直接检查 `snapshot.html` 的 DOM 结构，用 `--selector` 精调或补充新的 `patches/<site>.wpatch` 后重新 `extract`（新增 `.wpatch` 时 PR 门禁会自动标 `needs-review` 供人工确认）。
+     2. **三阶段翻译**：
+        - Pass 1 通读全文完成 `translation_context` 术语锁定（尊重用户 `glossary_hint` 与 `note`）→ Pass 2 上下文感知精翻写入 `$WORK/translated.json` → Pass 3 执行 `python3 scripts/bilingual_web.py audit "$WORK/translated.json" --strict`，必须 `"passed": true`（若有漏翻/术语漂移/丢占位符，原地修复直至全绿）。
+     3. **注入、离线验证与归档**：
+        - `python3 scripts/bilingual_web.py inject "$WORK/marked.html" "$WORK/translated.json" -o "$WORK/bilingual.html"`
+        - `python3 scripts/bilingual_web.py verify "$WORK/bilingual.html" --translations "$WORK/translated.json" --screenshots "$WORK/shots"`（确认 `external_* == 0`、`blank_placeholder_images == 0`、`audit.passed == true`、`browser_errors == []`，并核对截图无明显遮挡错位）。
+        - `python3 scripts/bilingual_web.py publish "$WORK/bilingual.html" --translations "$WORK/translated.json" --repo-dir .`（若 `request.json` 含 `tags`，通过 `--tags` 传入）。
+     4. **清理暂存快照并执行本地门禁自检**：
         ```bash
-        python3 scripts/bilingual_web.py check-pages --pages-dir pages --slugs <slug> --strict
+        git rm -rf ".wt_capture"
+        python3 scripts/bilingual_web.py check-pages --pages-dir pages --changed-from origin/main --strict
         python3 scripts/build_site.py --pages-dir pages --output-dir /tmp/_site_check --repo-url "https://github.com/hahaleyile/Web-Translate"
         ```
    - 若自检全部通过：
-     - 仅提交 `pages/<slug>/`，推送分支 `translate/issue-<N>-<short-slug>`。
-     - 创建 PR（标题 `feat(page): <中文标题> (#<N>)`，正文包含摘要、术语表数、质检概览，以及 `Closes #<N>`），并打上 `auto-merge` 标签：
+     - 提交 `pages/<slug>/`（以及如有必要的 `.wpatch`）与 `.wt_capture` 删除记录，强制推送（因已 rebase）到分支 `translate/issue-${N}`：
        ```bash
-       gh pr create -R hahaleyile/Web-Translate --base main --head translate/issue-<N>-<short-slug> --label auto-merge --title "..." --body "..."
+       git add -A
+       git commit -m "feat(page): <title_en> (#${N})"
+       git push --force-with-lease origin "translate/issue-${N}"
        ```
-     - 更新原 Issue #<N>：移除 `to-translate`、添加 `in-review` 标签，并评论附上 PR 链接。
-   - 若任意步骤失败且无法自动修复（例如登录墙、Cloudflare 挑战、原站 404 或抽取正文不足）：
-     - 清理未提交改动并切回 `main`，不要强行提交低质量页面。
-     - 在 Issue #<N> 下评论失败原因与建议（例如“建议使用 ArchiveWeb.page 手动录制或补充 `.wpatch`”），移除 `to-translate` 并添加 `needs-manual` 标签，然后继续处理下一篇。
+     - 创建 PR（标题 `feat(page): <中文标题> (#${N})`，正文包含中文摘要、术语表数量、质检结果及 `Closes #${N}`），并打上 `auto-merge` 标签：
+       ```bash
+       gh pr create -R hahaleyile/Web-Translate --base main --head "translate/issue-${N}" --label auto-merge --title "..." --body "..."
+       ```
+     - 更新原 Issue `#N`：移除 `snapshot-ready`、添加 `in-review` 标签，并评论附上 PR 链接。
+   - 若抽取或校验遇到无法修复的问题（如快照本身是登录墙/残缺正文）：
+     - 清理未提交改动并切回 `main`，不要强行提低质量 PR；
+     - 在 Issue `#N` 下评论具体诊断原因，移除 `snapshot-ready` 并添加 `needs-manual` 标签（看板将自动移入 `Manual Review`），继续处理下一篇。
 
 4. **结束汇报**
-   - 切回 `main` 分支，输出本次处理的简要汇总表（已建 PR / 已去重 / 需人工处理 / 顺延至下次巡检的剩余数量）。
+   - 切回 `main` 分支，输出本次处理的简要汇总表（已建 PR / 已去重 / 需人工处理 / 顺延剩余数）。
 ````

@@ -27,11 +27,14 @@
 
 ```text
 Web-Translate/
-├── .agents/skills/bilingual-webpage/
-│   └── SKILL.md                        # Antigravity 工作区 Skill（自动发现与版本管理）
+├── .agents/
+│   ├── environment.json                # Antigravity Remote Agents 离线 wheel 初始化配置
+│   └── skills/bilingual-webpage/
+│       └── SKILL.md                    # Antigravity 工作区 Skill（自动发现与版本管理）
 ├── .github/
 │   ├── ISSUE_TEMPLATE/translate.yml    # GitHub Issue 表单模板（自动带 to-translate 标签）
 │   └── workflows/
+│       ├── capture-snapshot.yml        # 多策略抓网页快照（仅 capture，不跑 extract）
 │       ├── pr-check.yml                # PR 质量门禁、质检评论报告与分级自动合并
 │       ├── project-board-sync.yml      # GitHub Projects v2 看板列（Manual Review 等）自动同步
 │       └── deploy-pages.yml            # GitHub Pages CI/CD（push 与自动合并后自动部署）
@@ -39,6 +42,8 @@ Web-Translate/
 │   └── automation-setup.md             # 看板、Violentmonkey 与 /automation 定时巡检配置指南
 ├── userscript/
 │   └── web-translate-queue.user.js     # Violentmonkey 浏览器一键投递翻译队列脚本
+├── vendor/
+│   └── wheels/                         # 纯 Python 离线依赖包（bs4/soupsieve/typing-extensions，约 228 KB）
 ├── patches/                            # 类 CSS 站点补丁 DSL 规则目录（按 URL 自动匹配）
 │   ├── wikipedia.wpatch                # Wikipedia：筹款弹窗、惰性 MathML、导航盒、引用与文献正体
 │   └── stackexchange.wpatch            # Stack Exchange / Stack Overflow / MathOverflow 多容器问答
@@ -59,6 +64,7 @@ Web-Translate/
 ├── scripts/
 │   ├── bilingual_web.py                # 统一 CLI 入口（11 个子命令）
 │   ├── build_site.py                   # 静态书库构建器（读取 web/ 模板与静态资源）
+│   ├── capture_issue_snapshot.py       # 多策略容错抓快照脚本（供 Actions 调用）
 │   ├── sync_project_status.py          # GitHub Projects v2 状态列同步脚本（纯标准库）
 │   ├── single-file-wrapper.mjs         # single-file-cli Node 22+ 封装
 │   └── pipeline/                       # 按阶段拆分的纯 Python 流水线模块

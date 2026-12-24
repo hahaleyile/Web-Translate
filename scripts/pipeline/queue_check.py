@@ -11,8 +11,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from bs4 import BeautifulSoup
-
+from .context import make_soup
 from .patch_dsl import load_patches, match_patches
 
 TRACKING_QUERY_PREFIXES = ("utm_",)
@@ -91,7 +90,7 @@ def load_archived_index(pages_dir: Path) -> dict[str, dict[str, Any]]:
 def inspect_page_html(html_path: Path) -> dict[str, Any]:
     """Static offline self-containment and bilingual structure inspection (no browser needed)."""
     raw = html_path.read_text(encoding="utf-8")
-    soup = BeautifulSoup(raw, "lxml")
+    soup = make_soup(raw)
 
     trans_nodes = soup.select(".bi-trans")
     orig_nodes = soup.select(".bi-orig")
@@ -189,17 +188,29 @@ def run_check_pages(
     warnings: list[dict[str, Any]] = []
     page_reports: list[dict[str, Any]] = []
 
-    # If a PR touches non-page repository code/patches/workflows or deletes archived pages, require human review
+    # If a PR touches non-page repository code/patches/workflows or deletes archived pages, require human review.
+    # If a PR forgets to clean up temporary `.wt_capture/` staging snapshots, fail hard so they never enter `main`.
     non_page_changes: list[str] = []
     deleted_page_files: list[str] = []
+    leftover_captures: list[str] = []
     if changed_files:
         for f in changed_files:
-            if not f.startswith("pages/"):
+            if f.startswith(".wt_capture/"):
+                leftover_captures.append(f)
+            elif not f.startswith("pages/"):
                 non_page_changes.append(f)
             else:
                 rel = Path(*Path(f).parts[1:])
                 if not (pages_dir / rel).exists():
                     deleted_page_files.append(f)
+        if leftover_captures:
+            errors.append(
+                {
+                    "slug": "(repo)",
+                    "code": "staging_leftover",
+                    "message": f"PR 残留了临时抓取快照目录（{', '.join(leftover_captures[:5])}{'…' if len(leftover_captures) > 5 else ''}），请执行 `git rm -rf .wt_capture` 后再提交",
+                }
+            )
         if non_page_changes:
             warnings.append(
                 {

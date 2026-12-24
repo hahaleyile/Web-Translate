@@ -12,6 +12,7 @@ from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup, Tag
 
+from .context import make_soup
 from .extract import NESTED_BLOCK_TAGS
 from .patch_dsl import match_patches, run_inject_patches
 from .paths import WEB_DIR
@@ -35,10 +36,10 @@ def restore_translation_html(
         for token, raw_frag in preserved.items():
             html = html.replace(token, raw_frag)
 
-    frag_soup = BeautifulSoup(f"<span>{html}</span>", "lxml")
+    frag_soup = make_soup(f"<span>{html}</span>")
     wrapper = frag_soup.find("span")
     if wrapper is None:
-        return BeautifulSoup("<span></span>", "lxml")
+        return make_soup("<span></span>")
 
     # Restore original link attributes from <a data-l="N">
     if links:
@@ -78,7 +79,7 @@ def cmd_inject(args: argparse.Namespace) -> None:
     trans_path = Path(args.translations).resolve()
     out_path = Path(args.output).resolve()
 
-    soup = BeautifulSoup(marked_path.read_text(encoding="utf-8"), "lxml")
+    soup = make_soup(marked_path.read_text(encoding="utf-8"))
     data = json.loads(trans_path.read_text(encoding="utf-8"))
     source_url = args.source_url or data.get("source_url", "")
     target_lang = args.lang or "zh-CN"
@@ -232,7 +233,7 @@ def cmd_inject(args: argparse.Namespace) -> None:
             f"{link_html}"
             "</div>"
         )
-        bar_node = BeautifulSoup(bar_html, "lxml").find(id="bilingual-reader-bar")
+        bar_node = make_soup(bar_html).find(id="bilingual-reader-bar")
         if bar_node:
             body.append(bar_node)
 

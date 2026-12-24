@@ -14,6 +14,7 @@ from bs4 import BeautifulSoup, Comment, NavigableString, Tag
 from .context import (
     default_translation_context,
     load_custom_glossary,
+    make_soup,
     merge_translation_context,
 )
 from .patch_dsl import (
@@ -304,7 +305,7 @@ def is_opaque_inline(node: Tag) -> bool:
 
 def _clone_without_ids(node: Tag) -> str:
     """Clone an inline element and strip all `id` attributes so restored copies never collide."""
-    frag = BeautifulSoup(f"<div>{node}</div>", "lxml")
+    frag = make_soup(f"<div>{node}</div>")
     wrapper = frag.find("div")
     clone = wrapper.find(recursive=False) if wrapper else None
     if clone is None:
@@ -549,7 +550,7 @@ def collect_translatable_blocks(
 def cmd_extract(args: argparse.Namespace) -> None:
     in_path = Path(args.input).resolve()
     html = in_path.read_text(encoding="utf-8")
-    soup = BeautifulSoup(html, "lxml")
+    soup = make_soup(html)
 
     source_url = detect_source_url(soup, fallback=args.source_url or "")
     page_title = soup.title.get_text(" ", strip=True) if soup.title else ""

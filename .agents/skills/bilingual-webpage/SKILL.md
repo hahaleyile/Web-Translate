@@ -191,30 +191,44 @@ with `view_file` and verify `external_* == 0`, `blank_placeholder_images == 0`,
 
 ## Unattended Queue / PR Mode (Antigravity Automations)
 
-When running as a scheduled automation against the GitHub Issues queue
-(see `docs/automation-setup.md`):
+When running as a scheduled cloud automation against the GitHub Issues queue
+(see `docs/automation-setup.md`), GitHub Actions (`Capture Queue Snapshot`)
+handles public-internet `single-file-cli` capture only and stages raw
+`.wt_capture/issue-<N>/{snapshot.html,request.json}` on branch
+`translate/issue-<N>` (swapping `to-translate` -> `snapshot-ready`), so the
+unattended agent needs **zero outbound internet outside `github.com`**:
 
-1. Fetch open `to-translate` issues and plan a deduplicated FIFO batch:
+1. Bootstrap `bs4` offline if missing (no `pypi.org` or `npmjs.org` needed;
+   falls back automatically to stdlib `html.parser` when `lxml` is absent):
    ```bash
-   gh issue list -R hahaleyile/Web-Translate --label to-translate --state open \
+   python3 -c "import bs4" 2>/dev/null || \
+     pip install -q --no-index --find-links "$REPO/vendor/wheels" \
+       beautifulsoup4 soupsieve typing-extensions
+   ```
+2. Fetch open `snapshot-ready` issues and plan a deduplicated FIFO batch:
+   ```bash
+   gh issue list -R hahaleyile/Web-Translate --label snapshot-ready --state open \
      --limit 50 --json number,title,body,url > "$WORK/issues.json"
    python3 "$REPO/scripts/bilingual_web.py" queue \
      --issues-json "$WORK/issues.json" --pages-dir "$REPO/pages" --limit 3
    ```
-2. Close already-archived duplicates (commenting their live Pages URL and
-   swapping `to-translate` -> `published`) and mark unparseable issues
-   `needs-manual`.
-3. For each pending issue `#N`, branch off `origin/main` as
-   `translate/issue-<N>-<short-slug>`, run Steps 1–6 (passing any user
-   `glossary_hint` / `tags`), verify locally with
-   `bilingual_web.py check-pages --pages-dir "$REPO/pages" --slugs <slug> --strict`
-   and `build_site.py`, then commit only `pages/<slug>/`, push the branch, open
-   a PR with `--label auto-merge` and `Closes #<N>` in the body, and swap the
-   issue label `to-translate` -> `in-review`.
-4. GitHub Actions (`PR Quality Gate`) automatically merges high-confidence PRs
+3. Close already-archived duplicates (commenting their live Pages URL and
+   swapping `snapshot-ready` -> `published`).
+4. For each pending issue `#N`:
+   - Check out `origin/translate/issue-<N>` and `git rebase origin/main`.
+   - Read `.wt_capture/issue-<N>/request.json` and run **Step 2 (`extract`)**
+     directly on `.wt_capture/issue-<N>/snapshot.html` (inspecting DOM, tuning
+     `--selector`, or adding a new `patches/<site>.wpatch` if extraction needs
+     site-specific cleanup), followed by Steps 3–6 (Pass 1/2/3 `audit --strict`,
+     `inject`, offline Playwright `verify`, and `publish` to `pages/<slug>/`).
+   - Remove staging files (`git rm -rf .wt_capture`), validate with
+     `bilingual_web.py check-pages --pages-dir "$REPO/pages" --changed-from origin/main --strict`
+     and `build_site.py`, push `translate/issue-<N>`, open a PR with
+     `--label auto-merge` and `Closes #<N>`, and swap `snapshot-ready` -> `in-review`.
+5. GitHub Actions (`PR Quality Gate`) automatically merges high-confidence PRs
    (0 errors, 0 warnings) and deploys Pages via `workflow_run`, while labeling
-   PRs with soft warnings (unseen domain without `.wpatch`, `> 3 MB`, or code
-   edits) as `needs-review` for human review.
-5. On unrecoverable capture/extraction failures (paywall, login wall, anti-bot),
-   do not push low-quality pages; comment diagnostic details on `#N`, swap
-   `to-translate` -> `needs-manual`, and move on to the next issue.
+   PRs with soft warnings (unseen domain without `.wpatch`, new `.wpatch`, `> 3 MB`)
+   as `needs-review` and moving the linked Project #3 card to `Manual Review`.
+6. On unrecoverable extraction/snapshot failures, do not push low-quality pages;
+   comment diagnostic details on `#N`, swap `snapshot-ready` -> `needs-manual`,
+   and move on to the next issue.
